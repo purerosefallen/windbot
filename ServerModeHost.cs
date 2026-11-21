@@ -24,6 +24,16 @@ namespace WindBot
     {
         internal static void Run(int serverPort, ParameterizedThreadStart runCallback, ParseServerInfoCallback parseInfoCallback)
         {
+            byte[] botsJson;
+            try
+            {
+                botsJson = File.ReadAllBytes("bots.json");
+            }
+            catch (FileNotFoundException)
+            {
+                botsJson = Encoding.UTF8.GetBytes("{\"windbots\":[]}");
+            }
+
             TcpListener mainServer = new TcpListener(IPAddress.Any, serverPort);
             mainServer.Start();
             while (true)
@@ -31,7 +41,7 @@ namespace WindBot
                 try
                 {
                     Socket socket = mainServer.AcceptSocket();
-                    ThreadPool.QueueUserWorkItem(delegate { HandleServerSocket(socket, runCallback, parseInfoCallback); });
+                    ThreadPool.QueueUserWorkItem(delegate { HandleServerSocket(socket, runCallback, parseInfoCallback, botsJson); });
                 }
                 catch (Exception ex)
                 {
@@ -42,7 +52,7 @@ namespace WindBot
             }
         }
 
-        private static void HandleServerSocket(Socket socket, ParameterizedThreadStart runCallback, ParseServerInfoCallback parseInfoCallback)
+        private static void HandleServerSocket(Socket socket, ParameterizedThreadStart runCallback, ParseServerInfoCallback parseInfoCallback, byte[] botsJson)
         {
             bool handoffToBot = false;
             try
@@ -52,6 +62,12 @@ namespace WindBot
                 Dictionary<string, string> headers;
                 if (!TryReadHttpRequest(socket, out method, out rawUrl, out headers))
                     return;
+
+                if (method == "GET" && rawUrl.Split('?')[0] == "/bots")
+                {
+                    WriteHttpResponse(socket, 200, "OK", botsJson, "application/json");
+                    return;
+                }
 
                 WindBotInfo info;
                 string port;
@@ -236,19 +252,22 @@ namespace WindBot
 
         private static void WriteHttpResponse(Socket socket, int statusCode, string statusText, string body)
         {
-            if (body == null)
-                body = "";
+            WriteHttpResponse(socket, statusCode, statusText, Encoding.UTF8.GetBytes(body ?? ""), "text/plain");
+        }
 
-            byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+        private static void WriteHttpResponse(Socket socket, int statusCode, string statusText, byte[] bodyBytes, string contentType)
+        {
             StringBuilder builder = new StringBuilder();
             builder.Append("HTTP/1.1 ").Append(statusCode).Append(' ').Append(statusText).Append("\r\n");
             builder.Append("Connection: close\r\n");
-            builder.Append("Content-Type: text/plain; charset=utf-8\r\n");
+            builder.Append("Content-Type: ").Append(contentType).Append("; charset=utf-8\r\n");
             builder.Append("Content-Length: ").Append(bodyBytes.Length).Append("\r\n\r\n");
             byte[] headerBytes = Encoding.ASCII.GetBytes(builder.ToString());
-            socket.Send(headerBytes);
-            if (bodyBytes.Length > 0)
-                socket.Send(bodyBytes);
+            using (NetworkStream stream = new NetworkStream(socket, false))
+            {
+                stream.Write(headerBytes, 0, headerBytes.Length);
+                stream.Write(bodyBytes, 0, bodyBytes.Length);
+            }
         }
 
         private static string ComputeWebSocketAccept(string secWebSocketKey)

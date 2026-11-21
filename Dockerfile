@@ -25,11 +25,12 @@ RUN mkdir -p /resources/windbot && \
   fi
 
 FROM mono-alpine AS builder
+ARG BUILD_CONFIGURATION=Release
 ARG TARGET_FRAMEWORK_VERSION
 
 COPY . /windbot-source
 WORKDIR /windbot-source
-RUN xbuild WindBot.sln /p:Configuration=Release /p:TargetFrameworkVersion="${TARGET_FRAMEWORK_VERSION}" /p:OutDir=/windbot/ && \
+RUN xbuild WindBot.sln /p:Configuration="${BUILD_CONFIGURATION}" /p:TargetFrameworkVersion="${TARGET_FRAMEWORK_VERSION}" /p:OutDir=/windbot/ && \
   for arch in x86 x64; do \
     source_path="/windbot/ThirdParty/sqlite/$arch/sqlite3.dll"; \
     target_dir="/windbot/$arch"; \
