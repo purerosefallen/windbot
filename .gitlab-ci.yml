@@ -21,7 +21,9 @@ build:
   dependencies: []
   tags:
     - linux
-  image: mono
+  image:
+    name: mirror.gcr.io/library/mono@sha256:34d816779b1248b5cfd095770b64ecbaf1798e2aca693a91c11a018dce9c7ad5
+    pull_policy: if-not-present
   script:
     - sed -i -e '/download.mono-project.com/d' -e 's/deb.debian.org/archive.debian.org/g' /etc/apt/sources.list /etc/apt/sources.list.d/*
     - apt update && apt -y install p7zip-full tar
@@ -51,6 +53,8 @@ build:
 
 build-x86:
   extends: .build-image
+  script:
+    - docker buildx build --push --pull --no-cache -t "$TARGET_IMAGE" .
   tags:
     - docker
   variables:
@@ -80,11 +84,7 @@ upload_to_minio:
   tags:
     - docker
   script:
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
-    - docker manifest create $TARGET_IMAGE --amend $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86 --amend
-      $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
-    - docker manifest push $TARGET_IMAGE
+    - docker buildx imagetools create -t "$TARGET_IMAGE" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm"
 
 deploy_latest:
   extends: .deploy
