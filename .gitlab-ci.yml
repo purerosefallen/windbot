@@ -13,8 +13,7 @@ variables:
   extends: .docker-op
   stage: build
   script:
-    - docker build --pull --no-cache -t $TARGET_IMAGE .
-    - docker push $TARGET_IMAGE
+    - docker buildx build --push --pull --no-cache -t $TARGET_IMAGE .
 
 build:
   stage: build
@@ -80,11 +79,7 @@ upload_to_minio:
   tags:
     - docker
   script:
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
-    - docker manifest create $TARGET_IMAGE --amend $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86 --amend
-      $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
-    - docker manifest push $TARGET_IMAGE
+    - docker buildx imagetools create -t $TARGET_IMAGE $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86 $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
 
 deploy_latest:
   extends: .deploy
