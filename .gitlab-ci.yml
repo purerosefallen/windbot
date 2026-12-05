@@ -56,7 +56,7 @@ build-x86:
   script:
     - docker buildx build --push --pull --no-cache -t "$TARGET_IMAGE" .
   tags:
-    - docker
+    - buildkit
   variables:
     TARGET_IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86
 
@@ -82,7 +82,7 @@ upload_to_minio:
   extends: .docker-op
   stage: deploy
   tags:
-    - docker
+    - buildkit
   script:
     - docker buildx imagetools create -t "$TARGET_IMAGE" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm"
 
