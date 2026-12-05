@@ -56,9 +56,9 @@
         "dialog": "wof-Hanagusuku-Kea"
       },
       {
-        "name": "下垣鸣海凛央奈",
+        "name": "星宫时子",
         "deck": "Blue-Eyes",
-        "dialog": "wof-Shimogakinarumi-Riona"
+        "dialog": "wof-Hoshimiya-Toko"
       },
       {
         "name": "城崎千夏",
@@ -227,6 +227,11 @@
         "dialog": "wof-Shiina-Miu"
       },
       {
+        "name": "椎名咪玉",
+        "deck": "SirokamiDarkMagician",
+        "dialog": "wof-Shiina-Miu"
+      },
+      {
         "name": "克里斯汀·罗森塔尔",
         "deck": "BlueEyesMaxDragon",
         "dialog": "wof-Christine-Rosenthal"
@@ -300,8 +305,13 @@
         "dialog": "wof-Miyamizu-Shizuka"
       },
       {
-        "name": "紫苑兰舞",
+        "name": "雾切玲奈",
         "deck": "MalissOCG",
+        "dialog": "wof-Ziyan-Rabu"
+      },
+      {
+        "name": "紫苑兰舞",
+        "deck": "Ashtra",
         "dialog": "wof-Ziyan-Rabu"
       },
       {
