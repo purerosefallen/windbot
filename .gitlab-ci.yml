@@ -1,3 +1,8 @@
+include:
+  - project: mycard/docker-runner-base
+    ref: 27e387481e5d193c9c254938703025c424497ab1
+    file: /.gitlab/buildx.yml
+
 stages:
   - build
   - deploy
@@ -50,11 +55,15 @@ build:
       - dist/
 
 build-x86:
-  extends: .build-image
+  extends: .buildx
+  stage: build
   tags:
-    - docker
+    - k8s-buildx
   variables:
     TARGET_IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86
+
+  script:
+    - docker buildx build --builder ci --pull --no-cache --push -t "$TARGET_IMAGE" .
 
 build-arm:
   extends: .build-image
@@ -75,16 +84,12 @@ upload_to_minio:
     - master
 
 .deploy:
-  extends: .docker-op
+  extends: .registry
   stage: deploy
   tags:
-    - docker
+    - k8s-buildx
   script:
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
-    - docker manifest create $TARGET_IMAGE --amend $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86 --amend
-      $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
-    - docker manifest push $TARGET_IMAGE
+    - docker buildx imagetools create -t "$TARGET_IMAGE" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm"
 
 deploy_latest:
   extends: .deploy
