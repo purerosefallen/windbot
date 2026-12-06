@@ -1,3 +1,8 @@
+include:
+  - project: mycard/docker-ci-template
+    ref: 7df292ab865cd990bfc76a1611c61d2234a2ad67
+    file: /ci/build.yml
+
 stages:
   - build
   - deploy
@@ -49,18 +54,70 @@ build:
       - dist/
 
 build-x86:
-  extends: .build-image
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  extends: .docker-ci:build-x86
+  stage: build
   tags:
     - buildkit
   variables:
     TARGET_IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86
+    DOCKER_CI_NO_CACHE: 'true'
+    DOCKER_CI_VARIANT: build-x86
+  script:
+    - |
+      docker_ci_context="$(pwd -P)"
+      if [ "$docker_ci_context" = "$CI_PROJECT_DIR" ]; then
+        DOCKER_CI_ROOT=.
+      else
+        DOCKER_CI_ROOT="${docker_ci_context#"$CI_PROJECT_DIR"/}"
+      fi
+      DOCKER_CI_DOCKERFILE="$DOCKER_CI_ROOT/Dockerfile"
+      set -- "$TARGET_IMAGE"
+      docker_ci_target="$1"
+      DOCKER_CI_IMAGE="${docker_ci_target%:*}"
+      DOCKER_CI_BUILD_TAGS=
+      for docker_ci_target in "$@"; do
+        test "${docker_ci_target%:*}" = "$DOCKER_CI_IMAGE"
+        DOCKER_CI_BUILD_TAGS="$DOCKER_CI_BUILD_TAGS ${docker_ci_target##*:}"
+      done
+      cd "$CI_PROJECT_DIR"
+    - !reference ['.docker-ci:build', script]
+  artifacts:
+    paths: []
 
 build-arm:
-  extends: .build-image
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  extends: .docker-ci:build-arm
+  stage: build
   tags:
     - docker-arm
   variables:
     TARGET_IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
+    DOCKER_CI_NO_CACHE: 'true'
+    DOCKER_CI_VARIANT: build-arm
+  script:
+    - |
+      docker_ci_context="$(pwd -P)"
+      if [ "$docker_ci_context" = "$CI_PROJECT_DIR" ]; then
+        DOCKER_CI_ROOT=.
+      else
+        DOCKER_CI_ROOT="${docker_ci_context#"$CI_PROJECT_DIR"/}"
+      fi
+      DOCKER_CI_DOCKERFILE="$DOCKER_CI_ROOT/Dockerfile"
+      set -- "$TARGET_IMAGE"
+      docker_ci_target="$1"
+      DOCKER_CI_IMAGE="${docker_ci_target%:*}"
+      DOCKER_CI_BUILD_TAGS=
+      for docker_ci_target in "$@"; do
+        test "${docker_ci_target%:*}" = "$DOCKER_CI_IMAGE"
+        DOCKER_CI_BUILD_TAGS="$DOCKER_CI_BUILD_TAGS ${docker_ci_target##*:}"
+      done
+      cd "$CI_PROJECT_DIR"
+    - !reference ['.docker-ci:build', script]
+  artifacts:
+    paths: []
 
 upload_to_minio:
   stage: deploy
