@@ -1,8 +1,10 @@
 include:
   - project: mycard/docker-ci-template
-    ref: 7df292ab865cd990bfc76a1611c61d2234a2ad67
-    file: /ci/build.yml
-
+    ref: v1.0.2
+    file:
+      - /ci/build.yml
+      - /ci/publish.yml
+      - /ci/utility.yml
 stages:
   - build
   - deploy
@@ -12,14 +14,28 @@ variables:
 
 .docker-op:
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - !reference [.docker-ci:registry-login, script]
 
 .build-image:
   extends: .docker-op
   stage: build
   script:
-    - docker buildx build --push --pull --no-cache -t $TARGET_IMAGE .
-
+    - |-
+      if [ -z "${DOCKER_CI_ARCH:-}" ]; then
+        case "$(uname -m)" in
+          x86_64) DOCKER_CI_ARCH=x86 ;;
+          aarch64) DOCKER_CI_ARCH=arm ;;
+          *) exit 2 ;;
+        esac
+      fi
+      DOCKER_CI_VARIANT="${DOCKER_CI_VARIANT:-image}"
+    - |
+      DOCKER_CI_BUILD_MODE=push
+      DOCKER_CI_NO_CACHE="true"
+      ci_destination="$TARGET_IMAGE"
+      DOCKER_CI_IMAGE="${ci_destination%:*}"
+      DOCKER_CI_BUILD_TAGS="${ci_destination##*:}"
+    - !reference ['.docker-ci:build', script]
 build:
   stage: build
   dependencies: []
@@ -55,7 +71,7 @@ build:
 
 build-x86:
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - !reference [.docker-ci:registry-login, script]
   extends: .docker-ci:build-x86
   stage: build
   tags:
@@ -88,7 +104,7 @@ build-x86:
 
 build-arm:
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - !reference [.docker-ci:registry-login, script]
   extends: .docker-ci:build-arm
   stage: build
   tags:
@@ -131,13 +147,20 @@ upload_to_minio:
     - master
 
 .deploy:
+  resource_group: docker-ci-registry
   extends: .docker-op
   stage: deploy
   tags:
     - buildkit
   script:
-    - docker buildx imagetools create -t $TARGET_IMAGE $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86 $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm
-
+    - |
+      ci_destination="$TARGET_IMAGE"
+      DOCKER_CI_IMAGE="${ci_destination%:*}"
+      DOCKER_CI_MANIFEST_TAGS="${ci_destination##*:}"
+      DOCKER_CI_SOURCE_X86="$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86"
+      DOCKER_CI_SOURCE_ARM="$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm"
+      DOCKER_CI_BUILD_ARM="true"
+    - !reference ['.docker-ci:publish-from-refs', script]
 deploy_latest:
   extends: .deploy
   variables:
