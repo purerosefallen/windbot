@@ -1,6 +1,7 @@
 """Exercise the built server-mode image, including the exact cached response body."""
 import argparse
 import http.client
+import json
 import subprocess
 import tempfile
 import time
@@ -20,18 +21,20 @@ with tempfile.TemporaryDirectory() as directory:
     catalog = Path(directory, "bots.json")
     first = '{ "windbots": [ {"name": "测试", "deck": "Burn"} ] }\r\n'.encode()
     second = b'{ "windbots": [] }\n'
+    fallback = Path(directory, "fallback.json")
+    fallback.write_bytes(second)
     catalog.write_bytes(first)
     container = docker("run", "-d", "-p", "127.0.0.1::2399", "-v",
                        f"{directory}:/catalog:ro", "-v",
                        f"{args.cards.resolve()}:/windbot/cards.cdb:ro",
                        "--entrypoint", "sh", args.image, "-c",
-                       "ln -sf /catalog/bots.json /windbot/bots.json && exec mono WindBot.exe ServerMode=true ServerPort=2399")
+                       "ln -sf /catalog/fallback.json /windbot/bots.json && cd /catalog && exec mono /windbot/WindBot.exe ServerMode=true ServerPort=2399 DbPath=/windbot/cards.cdb")
     try:
-        def request(path="/bots", headers=None):
+        def request(path="/bots", headers=None, method="GET"):
             port = int(docker("port", container, "2399/tcp").split(":")[-1])
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
             try:
-                connection.request("GET", path, headers=headers or {})
+                connection.request(method, path, headers=headers or {})
                 response = connection.getresponse()
                 return response.status, response.getheader("Content-Type"), response.read()
             finally:
@@ -42,7 +45,16 @@ with tempfile.TemporaryDirectory() as directory:
             while True:
                 try:
                     status, mime, body = request()
-                    assert status == 200 and mime.startswith("application/json") and body == expected
+                    assert status == 200 and mime.startswith("application/json")
+                    if expected is None:
+                        bots = json.loads(body)["windbots"]
+                        assert bots and all(bot["deck"] and bot["name"] == "WindBot"
+                                            and bot["dialog"] == "default" for bot in bots)
+                    else:
+                        assert body == expected
+                    assert request("/bots.json") == (status, mime, body)
+                    for path in ("/bots", "/bots.json"):
+                        assert request(path, method="HEAD") == (200, mime, b"")
                     return
                 except (OSError, http.client.HTTPException):
                     if time.monotonic() >= deadline:
@@ -55,8 +67,19 @@ with tempfile.TemporaryDirectory() as directory:
         docker("restart", container)
         ready(second)
         catalog.unlink()
+        fallback.write_bytes(first)
         docker("restart", container)
-        ready(b'{"windbots":[]}')
+        ready(first)
+        fallback.unlink()
+        ready(first)
+        docker("restart", container)
+        ready(None)
+        catalog.write_bytes(first)
+        ready(None)
+        assert request("/runbot?name=Probe&deck=Burn&host=127.0.0.1&port=1")[0] == 400
+        assert request("/runbot?name=Probe&deck=Burn&host=127.0.0.1&port=1&password=room")[0] == 200
+        assert request("/logs/invalid/save", method="POST")[0] == 400
+        assert request("/logs/" + "a" * 32, method="DELETE")[0] == 409
         assert request("/?name=Probe&deck=Burn&host=127.0.0.1&port=1")[0] == 200
         assert request("/?deck=Burn", {"Upgrade": "websocket", "Connection": "Upgrade",
                        "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="})[0] == 101

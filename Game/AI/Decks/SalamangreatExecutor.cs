@@ -35,8 +35,8 @@ namespace WindBot.Game.AI.Decks
 
             public const int FusionOfFire = 25800447;
             public const int Circle = 52155219;
-            public const int HarpieFeatherDuster = 18144507;
-            public const int FoolishBurial = 81439174;
+            public const int HarpieFeatherDuster = 18144506;
+            public const int FoolishBurial = 81439173;
             public const int Sanctuary = 1295111;
             public const int CalledByTheGrave = 24224830;
             public const int SalamangreatRage = 14934922;
@@ -49,11 +49,9 @@ namespace WindBot.Game.AI.Decks
             public const int ExcitionKnight = 46772449;
             public const int MirageStallio = 87327776;
             public const int SunlightWolf = 87871125;
-            public const int Borrelload = 31833038;
             public const int HeatLeo = 41463181;
             public const int Veilynx = 14812471;
             public const int Charmer = 48815792;
-            public const int KnightmarePheonix = 2857636;
             public const int Borrelsword = 85289965;
 
             public const int GO_SR = 59438930;
@@ -88,7 +86,7 @@ namespace WindBot.Game.AI.Decks
             61257789, 23440231, 27354732, 12408276, 82419869, CardId.Impermanence,
             49680980, 18621798, 38814750, 17266660, 94689635,CardId.AshBlossom,
             74762582, 75286651, 4810828,  44665365, 21123811, _CardId.CrystalWingSynchroDragon,
-            82044279, 82044280, 79606837, 10443957, 1621413,
+            82044279, 79606837, 10443957, 1621413,
             90809975, 8165596,  9753964,  53347303, 88307361, _CardId.GamecieltheSeaTurtleKaiju,
             5818294,  2948263,  6150044,  26268488, 51447164, _CardId.JizukirutheStarDestroyingKaiju,
             97268402
@@ -143,6 +141,7 @@ namespace WindBot.Game.AI.Decks
         };
         private bool falcoUsedReturnST;
         private bool wasStallioActivated;
+        private bool stallioFireRestriction;
         private bool wasWolfActivatedThisTurn;
 
         bool JackJaguarActivatedThisTurn = false;
@@ -167,6 +166,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Foxy, Foxy_activate);
             AddExecutor(ExecutorType.Activate, CardId.Falco, Falco_activate);
             AddExecutor(ExecutorType.Activate, CardId.Circle, Circle_activate);
+            AddExecutor(ExecutorType.Activate, _CardId.KnightmarePhoenix, Phoenix);
+            AddExecutor(ExecutorType.Activate, _CardId.BorreloadDragon, DefaultBorreloadDragonEffect);
             AddExecutor(ExecutorType.Activate, CardId.Borrelsword, Borrelsword_eff);
             AddExecutor(ExecutorType.Activate, CardId.Gazelle, Gazelle_activate);
             AddExecutor(ExecutorType.Activate, CardId.Spinny, Spinny_activate);
@@ -183,7 +184,6 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Spinny, Spinny_activate);
             AddExecutor(ExecutorType.Activate, CardId.HeatLeo, DefaultMysticalSpaceTyphoon);
 
-            AddExecutor(ExecutorType.SpSummon, CardId.Borrelsword, Borrelsword_ss);
             AddExecutor(ExecutorType.SpSummon, CardId.Veilynx, Veilynx_summon);
             AddExecutor(ExecutorType.SpSummon, CardId.MirageStallio, Stallio_summon);
             AddExecutor(ExecutorType.Activate, CardId.MirageStallio, Stallio_activate);
@@ -191,6 +191,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.SunlightWolf, SunlightWolf_summon);
             AddExecutor(ExecutorType.SpSummon, CardId.HeatLeo, HeatLeo_summon);
 
+            AddExecutor(ExecutorType.SpSummon, _CardId.KnightmarePhoenix, Phoenix);
             AddExecutor(ExecutorType.SpSummon, CardId.TornadoDragon);
             AddExecutor(ExecutorType.Activate, CardId.TornadoDragon, DefaultMysticalSpaceTyphoon);
 
@@ -199,6 +200,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.SunlightWolf, Wolf_activate);
             AddExecutor(ExecutorType.Activate, CardId.Gazelle, Gazelle_activate);
             AddExecutor(ExecutorType.Activate, CardId.FoolishBurial, FoolishBurial_activate);
+
+            AddExecutor(ExecutorType.SpSummon, _CardId.BorreloadDragon, Borreload_summon);
+            AddExecutor(ExecutorType.SpSummon, CardId.Borrelsword, BorrelSummon);
 
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SpellSet);
@@ -965,16 +969,12 @@ namespace WindBot.Game.AI.Decks
             JackJaguarActivatedThisTurn = false;
             wasWolfActivatedThisTurn = false;
             wasStallioActivated = false;
+            stallioFireRestriction = false;
             falcoUsedReturnST = false;
             CombosInHand = Bot.Hand.Select(h => h.Id).Intersect(Combo_cards).ToList();
             wasFieldspellUsedThisTurn = false;
             wasGazelleSummonedThisTurn = false;
             base.OnNewTurn();
-        }
-
-        public override bool OnSelectHand()
-        {
-            return true;
         }
 
         public bool SpellSet()
@@ -1069,19 +1069,20 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
-        public bool Borrelsword_ss()
+        private bool Phoenix()
         {
-            if (Duel.Phase != DuelPhase.Main1) return false;
-            if (Duel.Turn == 1) return false;
-            if (wasStallioActivated) return false;
+            return DefaultKnightmare(c => c.Attack < 2000 && c.LinkCount < 2,
+                CardId.Spinny, CardId.Falco, CardId.JackJaguar, CardId.SalamangreatRoar);
+        }
 
-            List<ClientCard> bot_monster = Bot.GetFaceupMonsters();
-            bot_monster.Sort(CardContainer.CompareCardAttack);
-            List<ClientCard> materials = Util.GetLinkMaterials(bot_monster, 4, 3, 4,
-                card => card.HasType(CardType.Effect) && (!card.HasType(CardType.Link) || card.LinkCount < 3)).FirstOrDefault();
-            if (materials == null) return false;
-            AI.SelectMaterials(materials);
-            return true;
+        private bool Borreload_summon()
+        {
+            return Util.GetProblematicEnemyMonster(3000) != null && BorrelSummon();
+        }
+
+        private bool BorrelSummon()
+        {
+            return !stallioFireRestriction && DefaultBorrelFallbackSummon(c => !c.HasType(CardType.Link) || c.LinkCount < 3);
         }
 
         public bool Borrelsword_eff()
@@ -1116,6 +1117,15 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
+        public override void OnChainSolved(int chainIndex)
+        {
+            ChainInfo info = Duel.GetCurrentSolvingChainInfo();
+            if (info != null && info.ActivatePlayer == 0 && info.IsActivateCode(CardId.MirageStallio)
+                && info.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated())
+                stallioFireRestriction = true;
+            base.OnChainSolved(chainIndex);
+        }
+
         public override void OnChainEnd()
         {
             if (!falcoHitGY && !falcoUsedReturnST && Bot.HasInGraveyard(CardId.Falco))
@@ -1196,11 +1206,14 @@ namespace WindBot.Game.AI.Decks
         }
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
+            if (stallioFireRestriction)
+                return base.OnSelectAttackTarget(attacker, defenders);
+
             foreach (ClientCard defender in defenders)
             {
                 attacker.RealPower = attacker.GetAttackPower();
                 defender.RealPower = defender.GetDefensePower();
-                if (attacker.IsCode(CardId.Borrelsword) && !attacker.IsDisabled())
+                if (DefaultCanTakeWithBorreload(attacker, defender) || attacker.IsCode(CardId.Borrelsword) && !attacker.IsDisabled())
                     return AI.Attack(attacker, defender);
                 if (!OnPreBattleBetween(attacker, defender))
                     continue;

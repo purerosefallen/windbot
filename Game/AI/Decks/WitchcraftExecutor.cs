@@ -108,6 +108,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, WitchcraftRecycle);
             AddExecutor(ExecutorType.Activate, CardId.MetalfoesFusion);
             AddExecutor(ExecutorType.Activate, CardId.TGWonderMagician);
+            AddExecutor(ExecutorType.Activate, CardId.BorrelswordDragon, BorrelswordDragonActivate);
             AddExecutor(ExecutorType.Activate, CardId.KnightmareUnicorn, KnightmareUnicornActivate);
             AddExecutor(ExecutorType.Activate, CardId.KnightmarePhoenix, KnightmarePhoenixActivate);
             AddExecutor(ExecutorType.Activate, CardId.CrystronHalqifibrax, CrystronHalqifibraxActivate);
@@ -145,6 +146,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, SummonForLink);
 
             // activate spells normally
+            AddExecutor(ExecutorType.Activate, CardId.Collaboration, CollaborationActivate);
             AddExecutor(ExecutorType.Activate, CardId.ThatGrassLooksGreener, SpellsActivateNoCost);
             AddExecutor(ExecutorType.Activate, CardId.Reasoning, SpellsActivateNoCost);
             AddExecutor(ExecutorType.Activate, CardId.MagicianRightHand, SpellsActivateNoCost);
@@ -177,12 +179,6 @@ namespace WindBot.Game.AI.Decks
         bool summoned = false;
         bool MagiciansLeftHand_used = false;
         bool MagicianRightHand_used = false;
-
-        // go first
-        public override bool OnSelectHand()
-        {
-            return true;
-        }
 
         // reset the negated card in case of activated again
         public override void OnChainEnd()
@@ -439,7 +435,7 @@ namespace WindBot.Game.AI.Decks
         // check negated time count of id
         public int CheckCalledbytheGrave(int id)
         {
-            if (currentNegatingIdList.Contains(id)) return 1;
+            if (currentNegatingIdList.Contains(NamedCard.GetOriginalCodeRule(id))) return 1;
             if (DefaultCheckWhetherCardIdIsNegated(id)) return 1;
             return 0;
         }
@@ -484,7 +480,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard lastcard = Util.GetLastChainCard();
             if (lastcard == null || lastcard.Controller != 1) return false;
             if (lastcard.IsMonster() && lastcard.HasSetcode(TimeLord_setcode) && Duel.Phase == DuelPhase.Standby) return false;
-            if (DefaultCheckWhetherCardIdIsNegated(lastcard.GetOriginCode())) return false;
+            if (DefaultCheckWhetherCardIdIsNegated(Duel.CurrentChainInfo.Last().ActivateOriginalCodeRule)) return false;
 
             // MagiciansLeftHand / MagicianRightHand
             if (!MagicianRightHand_used && lastcard.IsSpell())
@@ -521,7 +517,7 @@ namespace WindBot.Game.AI.Decks
             if (extra != null)
                 candidates = candidates.Union(extra.Where(card => card != null)).ToList();
 
-            return Util.GetLinkMaterials(candidates, LinkCount, MaterialCount, LinkCount)
+            return Util.GetLinkMaterials(candidates, LinkCount, MaterialCount, LinkCount, checkZone: extra == null || extra.Count == 0)
                 .Where(materials => extra == null || extra.All(card => card == null || materials.Contains(card)))
                 .ToList();
         }
@@ -654,7 +650,7 @@ namespace WindBot.Game.AI.Decks
         {
             // target default set
             if (target == null) target = Card;
-            if (CheckCalledbytheGrave(target.GetOriginCode()) > 0) return true;
+            if (CheckCalledbytheGrave(target.OriginalCodeRule) > 0) return true;
             // won't negate if not on field
             if (target.Location != CardLocation.SpellZone && target.Location != CardLocation.Hand) return false;
 
@@ -681,7 +677,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.IsSpell() || Card.IsTrap()){
                 if (SpellNegatable()) return true;
             }
-            if (CheckCalledbytheGrave(Card.GetOriginCode()) > 0){
+            if (CheckCalledbytheGrave(Card.OriginalCodeRule) > 0){
                 return true;
             }
             if (Card.IsMonster() && Card.Location == CardLocation.MonsterZone && Card.IsDefense())
@@ -899,7 +895,7 @@ namespace WindBot.Game.AI.Decks
         /// <summary>
         /// Select spell cost for Witchcraft.
         /// </summary>
-        public void SelectDiscardSpell()
+        public void SelectDiscardSpell(bool handOnly = false)
         {
             int count_remainhands = Bot.GetCardCountInDeck(new[] { CardId.MagiciansLeftHand, CardId.MagicianRightHand });
             int count_witchcraftspell = Bot.Hand.GetMatchingCardsCount(card => (card.IsSpell() && (card.HasSetcode(Witchcraft_setcode))));
@@ -912,12 +908,12 @@ namespace WindBot.Game.AI.Decks
             {
                 AI.SelectCard(CardId.MetalfoesFusion);
             }
-            else if (!ActivatedCards.Contains(CardId.Scroll) && Bot.SpellZone.GetCardCount(CardId.Scroll) > 0)
+            else if (!handOnly && !ActivatedCards.Contains(CardId.Scroll) && Bot.SpellZone.GetCardCount(CardId.Scroll) > 0)
             {
                 AI.SelectCard(Bot.SpellZone.GetFirstMatchingFaceupCard(card => card.Id == CardId.Scroll));
                 ActivatedCards.Add(CardId.Scroll);
             }
-            else if (!ActivatedCards.Contains(CardId.WitchcrafterBystreet) && WitchcrafterBystreet_count >= 2)
+            else if (!handOnly && !ActivatedCards.Contains(CardId.WitchcrafterBystreet) && WitchcrafterBystreet_count >= 2)
             {
                 AI.SelectCard(Bot.SpellZone.GetFirstMatchingFaceupCard(card => card.Id == CardId.WitchcrafterBystreet));
                 ActivatedCards.Add(CardId.WitchcrafterBystreet);
@@ -949,7 +945,7 @@ namespace WindBot.Game.AI.Decks
             {
                 AI.SelectCard(CardId.PotofExtravagance);
             }
-            else if (WitchcrafterBystreet_count >= 1)
+            else if (!handOnly && WitchcrafterBystreet_count >= 1)
             {
                 AI.SelectCard(Bot.SpellZone.GetFirstMatchingFaceupCard(card => card.Id == CardId.WitchcrafterBystreet));
                 ActivatedCards.Add(CardId.WitchcrafterBystreet);
@@ -1630,19 +1626,19 @@ namespace WindBot.Game.AI.Decks
         // activate of Collaboration
         public bool CollaborationActivate()
         {
-            if (Card.Location == CardLocation.Grave) return false;
-            if (NegatedCheck(true)) return false;
-            ClientCard target = Util.GetBestBotMonster(true);
-            if (Util.GetOneEnemyBetterThanMyBest() == null){
-                if (Enemy.SpellZone.GetFirstMatchingCard(card => card.IsFacedown()) != null
-                    || Enemy.MonsterZone.GetMatchingCardsCount(card => card.GetDefensePower() < target.Attack) >= 2){
-                    AI.SelectCard(target);
-                    SelectSTPlace(null, true);
-                    ActivatedCards.Add(CardId.Collaboration);
-                    return true;
-                }
-            }
-            return false;
+            if (Card.Location == CardLocation.Grave || NegatedCheck(true))
+                return false;
+            ClientCard target = Bot.GetFaceupMonsters()
+                .Where(c => c.IsAttack() && c.HasSetcode(Witchcraft_setcode) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget())
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
+            if (target == null || target.Attack <= 0 || Util.GetBestPower(Enemy) > target.Attack &&
+                !Bot.HasInMonstersZone(CardId.MadameVerre, true, false, true))
+                return false;
+            AI.SelectCard(target);
+            if (Card.Location == CardLocation.Hand)
+                SelectSTPlace(null, true);
+            ActivatedCards.Add(CardId.Collaboration);
+            return true;
         }
 
         // activate of LightningStorm
@@ -1820,10 +1816,10 @@ namespace WindBot.Game.AI.Decks
                 // negate
                 if (Util.GetLastChainCard().IsMonster())
                 {
-                    int code = Util.GetLastChainCard().GetOriginCode();
+                    int code = Duel.CurrentChainInfo.Last().ActivateOriginalCodeRule;
                     if (code == 0) return false;
                     if (CheckCalledbytheGrave(code) > 0) return false;
-                    ClientCard target = Enemy.Graveyard.GetFirstMatchingCard(card => card.IsMonster() && card.IsOriginalCode(code));
+                    ClientCard target = Enemy.Graveyard.GetFirstMatchingCard(card => card.IsMonster() && card.OriginalCodeRule == code);
                     if (target != null)
                     {
                         if (!(Card.Location == CardLocation.SpellZone))
@@ -1839,9 +1835,9 @@ namespace WindBot.Game.AI.Decks
                 // banish target
                 foreach (ClientCard cards in Enemy.Graveyard)
                 {
-                    if (Duel.ChainTargets.Contains(cards))
+                    if (Duel.ChainTargets.Contains(cards) && cards.IsMonster())
                     {
-                        int code = cards.GetOriginCode();
+                        int code = cards.OriginalCodeRule;
                         AI.SelectCard(cards);
                         currentNegatingIdList.Add(code);
                         return true;
@@ -1856,7 +1852,7 @@ namespace WindBot.Game.AI.Decks
                     {
                         enemy_monsters.Sort(CardContainer.CompareCardAttack);
                         enemy_monsters.Reverse();
-                        int code = enemy_monsters[0].GetOriginCode();
+                        int code = enemy_monsters[0].OriginalCodeRule;
                         AI.SelectCard(enemy_monsters);
                         currentNegatingIdList.Add(code);
                         return true;
@@ -1868,7 +1864,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.LastChainPlayer == 1) return false;
             List<ClientCard> targets = CheckDangerousCardinEnemyGrave(true);
             if (targets.Count() > 0) {
-                int code = targets[0].GetOriginCode();
+                int code = targets[0].OriginalCodeRule;
                 if (!(Card.Location == CardLocation.SpellZone))
                 {
                     SelectSTPlace(null, true);
@@ -1920,10 +1916,10 @@ namespace WindBot.Game.AI.Decks
             // negate 
             if (Duel.LastChainPlayer == 1 && Util.GetLastChainCard() != null)
             {
-                int code = Util.GetLastChainCard().GetOriginCode();
+                int code = Duel.CurrentChainInfo.Last().ActivateOriginalCodeRule;
                 if (code == 0) return false;
                 if (CheckCalledbytheGrave(code) > 0) return false;
-                if (Bot.HasInDeck(code))
+                if (Bot.HasInDeckByOriginalCodeRule(code))
                 {
                     if (!(Card.Location == CardLocation.SpellZone))
                     {
@@ -2154,8 +2150,8 @@ namespace WindBot.Game.AI.Decks
             {
                 if (NegatedCheck(true)) return false;
                 // select randomly (TODO)
-                IList<ClientCard> target_1 = Bot.Graveyard.GetMatchingCards(card => card.IsSpell() && Bot.HasInDeck(card.GetNonAltartCode()));
-                IList<ClientCard> target_2 = Enemy.Graveyard.GetMatchingCards(card => card.IsSpell() && Bot.HasInDeck(card.GetNonAltartCode()));
+                IList<ClientCard> target_1 = Bot.Graveyard.GetMatchingCards(card => card.IsSpell() && Bot.HasInDeck(card.Id));
+                IList<ClientCard> target_2 = Enemy.Graveyard.GetMatchingCards(card => card.IsSpell() && Bot.HasInDeck(card.Id));
                 List<ClientCard> targets = target_1.Union(target_2).ToList();
                 Util.ShuffleListInPlace(targets);
                 AI.SelectCard(targets);
@@ -2455,25 +2451,26 @@ namespace WindBot.Game.AI.Decks
         // activate of BorrelswordDragon
         public bool BorrelswordDragonActivate()
         {
-            if (ActivateDescription == -1)
-            {
-                ClientCard enemy_monster = Enemy.BattlingMonster;
-                if (enemy_monster != null && enemy_monster.HasPosition(CardPosition.Attack))
-                {
-                    return (Card.Attack - enemy_monster.Attack < Enemy.LifePoints);
-                }
+            if (Card.IsDisabled())
+                return false;
+            if (ActivateDescription == Util.GetStringId(CardId.BorrelswordDragon, 1) ||
+                (Duel.Player == 0 && Bot.BattlingMonster == Card && Enemy.BattlingMonster != null && ActivateDescription == -1))
                 return true;
-            };
-            ClientCard BestEnemy = Util.GetBestEnemyMonster(true);
-            ClientCard WorstBot = Bot.GetMonsters().GetLowestAttackMonster();
-            if (BestEnemy == null || BestEnemy.HasPosition(CardPosition.FaceDown)) return false;
-            if (WorstBot == null || WorstBot.HasPosition(CardPosition.FaceDown)) return false;
-            if (BestEnemy.Attack >= WorstBot.RealPower)
-            {
-                AI.SelectCard(BestEnemy);
-                return true;
-            }
-            return false;
+            if (ActivateDescription != Util.GetStringId(CardId.BorrelswordDragon, 0))
+                return false;
+
+            ClientCard target = Enemy.GetFaceupMonsters()
+                .Where(c => c.IsAttack() && !c.HasType(CardType.Link) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
+                .OrderByDescending(c => c == Enemy.BattlingMonster).ThenByDescending(c => c.Attack).FirstOrDefault();
+            if (Duel.Player == 0 && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep))
+                target = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Attacked && c.IsAttack() && !c.HasType(CardType.Link) &&
+                    !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()) ?? target;
+            else if (Enemy.BattlingMonster != target)
+                return false;
+            if (target == null)
+                return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         // check whether summon KnightmareUnicorn
@@ -2484,7 +2481,7 @@ namespace WindBot.Game.AI.Decks
             if (included != null) extra_list.Add(included);
             List<ClientCard> cards = GetLinkMaterialCandidates();
             List<List<ClientCard>> materialLists = GetLinkMaterials(3, 2, cards, extra_list)
-                .Where(list => list.Select(card => card.Id).Distinct().Count() == list.Count)
+                .Where(list => list.Select(card => card.CurrentCode).Distinct().Count() == list.Count)
                 .ToList();
             if (materialLists.Count == 0) return empty_list;
 
@@ -2519,32 +2516,14 @@ namespace WindBot.Game.AI.Decks
         // activate of KnightmareUnicorn
         public bool KnightmareUnicornActivate()
         {
-            ClientCard card = CheckProblematicCards(true);
-            if (card == null) return false;
-            // avoid cards that cannot target.
-            IList<ClientCard> enemy_list = new List<ClientCard>();
-            if (!card.IsShouldNotBeMonsterTarget() && !card.IsShouldNotBeTarget()) enemy_list.Add(card);
-            foreach (ClientCard enemy in Enemy.GetMonstersInExtraZone())
-            {
-                if (enemy != null && !enemy_list.Contains(enemy) && !enemy.IsShouldNotBeMonsterTarget() && !enemy.IsShouldNotBeTarget()) enemy_list.Add(enemy);
-            }
-            foreach (ClientCard enemy in Enemy.GetMonstersInMainZone())
-            {
-                if (enemy != null && !enemy_list.Contains(enemy) && !enemy.IsShouldNotBeMonsterTarget() && !enemy.IsShouldNotBeTarget()) enemy_list.Add(enemy);
-            }
-            foreach (ClientCard enemy in Enemy.GetSpells())
-            {
-                if (enemy != null && !enemy_list.Contains(enemy) && !enemy.IsShouldNotBeMonsterTarget() && !enemy.IsShouldNotBeTarget()) enemy_list.Add(enemy);
-            }
-            if (enemy_list.Count > 0)
-            {
-                SelectDiscardSpell();
-                AI.SelectNextCard(enemy_list);
-                return true;
-            }
-            return false;
+            ClientCard preferred = CheckProblematicCards(true);
+            if (preferred == null)
+                return false;
+            ClientCard target = DefaultKnightmareTargets(Card.Id).OrderByDescending(c => c == preferred)
+                .ThenByDescending(c => c.Location == CardLocation.MonsterZone && c.Sequence >= 5).FirstOrDefault();
+            return DefaultKnightmareEffect(target, () => SelectDiscardSpell(handOnly: true));
         }
-        
+
         // check whether summon KnightmarePhoenix
         public List<ClientCard> KnightmarePhoenixSummonCheck(ClientCard included = null)
         {
@@ -2553,13 +2532,13 @@ namespace WindBot.Game.AI.Decks
             if (included != null) extra_list.Add(included);
             List<ClientCard> cards = GetLinkMaterialCandidates();
             List<List<ClientCard>> materialLists = GetLinkMaterials(2, 2, cards, extra_list)
-                .Where(list => list.Select(card => card.Id).Distinct().Count() == list.Count)
+                .Where(list => list.Select(card => card.CurrentCode).Distinct().Count() == list.Count)
                 .ToList();
             if (materialLists.Count == 0) return empty_list;
 
             // need KnightmarePhoenix?
             // for clear spells
-            ClientCard flag = Util.GetProblematicEnemySpell();
+            ClientCard flag = DefaultKnightmareTargets(CardId.KnightmarePhoenix).GetFloodgate();
             if (flag != null)
             {
                 if (Bot.Hand.GetMatchingCardsCount(card => card != Card) == 0)
@@ -2587,22 +2566,9 @@ namespace WindBot.Game.AI.Decks
         // activate of KnightmarePhoenix
         public bool KnightmarePhoenixActivate()
         {
-            List<ClientCard> targets = new List<ClientCard>();
-            targets.Add(Util.GetProblematicEnemySpell());
-            List<ClientCard> spells = Enemy.GetSpells();
-            List<ClientCard> faceups = new List<ClientCard>();
-            List<ClientCard> facedowns = new List<ClientCard>();
-            Util.ShuffleListInPlace(spells);
-            foreach (ClientCard card in spells)
-            {
-                if (card.HasPosition(CardPosition.FaceUp) && !(card.IsShouldNotBeTarget() || card.IsShouldNotBeMonsterTarget())) faceups.Add(card);
-                else if (card.HasPosition(CardPosition.FaceDown)) facedowns.Add(card);
-            }
-            targets = targets.Union(faceups).Union(facedowns).ToList();
-            if (targets.Count == 0) return false;
-            SelectDiscardSpell();
-            AI.SelectNextCard(targets);
-            return true;
+            List<ClientCard> targets = DefaultKnightmareTargets(Card.Id);
+            ClientCard target = targets.GetFloodgate() ?? Util.ShuffleList(targets).OrderByDescending(c => c.IsFaceup()).FirstOrDefault();
+            return DefaultKnightmareEffect(target, () => SelectDiscardSpell(handOnly: true));
         }
 
         // check whether summon CrystronHalqifibrax

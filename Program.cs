@@ -1,38 +1,70 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Configuration;
 using System.IO;
 using System.Threading;
-using System.Net;
 using System.Web;
+using YGOSharp.Network;
 using System.Diagnostics;
 using WindBot.Game;
 using WindBot.Game.AI;
-using YGOSharp.Network;
 using YGOSharp.OCGWrapper;
 
 namespace WindBot
 {
     public class Program
     {
-        internal static Random Rand;
-        internal static bool ServerMode;
+        private static int _randomSeed = Environment.TickCount;
+        private static readonly ThreadLocal<Random> _random = new ThreadLocal<Random>(
+            () => new Random(Interlocked.Increment(ref _randomSeed)));
+
+        internal static Random Rand => _random.Value;
 
         internal static void Main(string[] args)
         {
             Logger.WriteLine("WindBot starting...");
 
-            Config.Load(args);
-
-            string databasePath = Config.GetString("DbPath", "cards.cdb");
-
-            InitDatas(databasePath);
-
-            ServerMode = Config.GetBool("ServerMode", false);
-
-            if (ServerMode)
+            for (int i = 0; i < args.Length; ++i)
             {
-                // Run in server mode, provide a http interface to create bot.
-                int serverPort = Config.GetInt("ServerPort", 2399);
-                RunAsServer(serverPort);
+                if (string.Equals(args[i], "serve", StringComparison.OrdinalIgnoreCase))
+                    args[i] = "ServerMode=True";
+            }
+            Config.Init(args, ConfigurationManager.AppSettings);
+
+            if (Config.Debug && !Config.DebugPrintToConsole && Config.DebugLogSave == DebugLogSaveMode.None && !(Config.ServerMode && Config.DebugLogCache))
+                Logger.WriteLine("Warning: Debug is enabled, but console output, log saving and log caching are all disabled. Debug logging will add overhead without producing any output.");
+
+            bool initDataSuccess = InitDatas(Config.DbPath);
+            if (!initDataSuccess)
+            {
+                Logger.WriteErrorLine("Failed to initialize data.", null);
+                Logger.WriteErrorLine("Can't find YGOPro cards database file.", null);
+                Logger.WriteErrorLine("Please place cards.cdb next to WindBot.exe or configure DbPath correctly.", null);
+                Logger.WriteLine("Exiting in 15 seconds. Press any key to quit now...");
+                Environment.ExitCode = 1;
+                try
+                {
+                    Stopwatch timer = Stopwatch.StartNew();
+                    while (timer.ElapsedMilliseconds < 15000)
+                    {
+                        if (Console.KeyAvailable)
+                        {
+                            Console.ReadKey();
+                            break;
+                        }
+                        Thread.Sleep(100);
+                    }
+                }
+                catch (InvalidOperationException) { }
+                catch (IOException) { }
+                return;
+            }
+
+            if (Config.ServerMode)
+            {
+                if (Config.Debug && Config.DebugLogCache)
+                    DuelLogCache.Start();
+                RunAsServer(Config.ServerPort);
             }
             else
             {
@@ -43,49 +75,21 @@ namespace WindBot
                     Logger.WriteLine("No input found, trying to connect to localhost YGOPro host.");
                     Logger.WriteLine("If it fails, the program will quit silently.");
                 }
-                RunFromArgs();
+                Run(new WindBotInfo());
             }
         }
 
-        public static void InitDatas(string databasePath)
+        public static bool InitDatas(string databasePath)
         {
-            Rand = new Random();
             DecksManager.Init();
-            string absolutePath = Path.GetFullPath(databasePath);
-            if (!File.Exists(absolutePath))
-                // In case windbot is placed in a folder under ygopro folder
-                absolutePath = Path.GetFullPath("../" + databasePath);
-            if (!File.Exists(absolutePath))
-                // In case windbot is placed in a folder under ygopro2 folder
-                absolutePath = Path.GetFullPath("../cdb/" + databasePath);
-            if (!File.Exists(absolutePath))
+            foreach (string path in SplitPaths(databasePath))
             {
-                Logger.WriteErrorLine("Can't find cards database file.", null);
-                Logger.WriteErrorLine("Please place cards.cdb next to WindBot.exe or Bot.exe .", null);
-                Logger.WriteLine("Press any key to quit...");
-                Console.ReadKey();
-                System.Environment.Exit(1);
+                if (!File.Exists(path))
+                    continue;
+                NamedCardsManager.Init(Path.GetFullPath(path));
+                return true;
             }
-            NamedCardsManager.Init(absolutePath);
-        }
-
-        private static void RunFromArgs()
-        {
-            WindBotInfo Info = new WindBotInfo();
-            Info.Name = Config.GetString("Name", Info.Name);
-            Info.Deck = Config.GetString("Deck", Info.Deck);
-            Info.DeckFile = Config.GetString("DeckFile", Info.DeckFile);
-            Info.Dialog = Config.GetString("Dialog", Info.Dialog);
-            Info.Host = Config.GetString("Host", Info.Host);
-            Info.Port = Config.GetInt("Port", Info.Port);
-            Info.HostInfo = Config.GetString("HostInfo", Info.HostInfo);
-            Info.Version = Config.GetInt("Version", Info.Version);
-            Info.Hand = Config.GetInt("Hand", Info.Hand);
-            Info.Debug = Config.GetBool("Debug", Info.Debug);
-            Info.Chat = Config.GetBool("Chat", Info.Chat);
-            Info.DeckCode = Config.GetString("DeckCode", Info.DeckCode);
-            Info.RealIP = Config.GetString("RealIP", Info.RealIP);
-            Run(Info);
+            return false;
         }
 
         private static void RunAsServer(int ServerPort)
@@ -95,7 +99,7 @@ namespace WindBot
             ServerModeHost.Run(ServerPort, new ParameterizedThreadStart(Run), delegate (string rawUrl, out WindBotInfo Info, out string port)
             {
                 Info = new WindBotInfo();
-                string RawUrl = Path.GetFileName(rawUrl);
+                string RawUrl = rawUrl.Substring(rawUrl.IndexOf('?') + 1);
                 var queryParams = HttpUtility.ParseQueryString(RawUrl);
                 Info.Name = queryParams.Get("name");
                 Info.Deck = queryParams.Get("deck");
@@ -126,30 +130,24 @@ namespace WindBot
                     Info.Chat = bool.Parse(chat);
                 string deckcode = queryParams.Get("deckcode");
                 if (deckcode != null)
-                    Info.DeckCode = deckcode;
+                    Info.DeckCode = deckcode.Replace(' ', '+');
                 string realIP = queryParams.Get("realip");
                 if (realIP != null)
                     Info.RealIP = realIP;
             });
         }
 
-        private static void Run(object o)
+        internal static void Run(object o)
         {
             // All errors should be caught instead of causing the program to crash.
             GameClient client = null;
             try
             {
-                WindBotInfo Info = o as WindBotInfo;
-                YGOClient presetConnection = null;
-
                 ServerRunRequest request = o as ServerRunRequest;
-                if (request != null)
-                {
-                    Info = request.Info;
-                    presetConnection = request.Connection;
-                }
-
-                client = (presetConnection == null) ? new GameClient(Info) : new GameClient(Info, presetConnection);
+                WindBotInfo Info = request == null ? (WindBotInfo)o : request.Info;
+                if (Info.Seed != 0)
+                    _random.Value = new Random(Info.Seed);
+                client = new GameClient(Info, request?.Connection);
                 Logger.SetContext(client.GetLogContext);
                 client.Start();
                 Logger.DebugWriteLine(client.Username + " started.");
@@ -158,16 +156,18 @@ namespace WindBot
                     try
                     {
                         client.Tick();
-#if DEBUG
-                        Thread.Sleep(1);
-#else
-                        Thread.Sleep(30);
-#endif
+                        #if DEBUG
+                            Thread.Sleep(1);
+                        #else
+                            Thread.Sleep(30);
+                        #endif
                     }
                     catch (Exception ex)
                     {
                         if (Debugger.IsAttached)
                             throw;
+                        client?.Log?.Event("error", new { code = "Tick", detail = ex.ToString() });
+                        client?.Log?.AbortRequest();
                         Logger.WriteErrorLine("Tick Error", ex);
                     }
                 }
@@ -177,29 +177,95 @@ namespace WindBot
             {
                 if (Debugger.IsAttached)
                     throw;
+                client?.Log?.Event("error", new { code = "Run", detail = ex.ToString() });
                 Logger.WriteErrorLine("Run Error", ex);
             }
             finally
             {
-                Logger.ClearContext();
+                try
+                {
+                    client?.Behavior?.FinishDuel("disconnect");
+                }
+                finally
+                {
+                    (o as WindBotInfo)?.LogEntry?.FailIfPending();
+                    Logger.ClearContext();
+                }
             }
         }
 
-        public static FileStream ReadFile(string directory, string filename, string extension)
+        public static Stream ReadFile(string directory, string filename, string extension, bool allowPath = false)
         {
-            string tryfilename = filename + "." + extension;
-            string fullpath = Path.Combine(directory, tryfilename);
-            if (!File.Exists(fullpath))
-                fullpath = filename;
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../", filename);
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../deck/", filename);
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../", tryfilename);
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../deck/", tryfilename);
-            return new FileStream(fullpath, FileMode.Open, FileAccess.Read);
+            string path = ResolveFilePath(directory, filename, extension, allowPath);
+            if (path == null)
+                throw new FileNotFoundException("Invalid or missing file in " + directory + ".", filename);
+            return File.OpenRead(path);
+        }
+
+        internal static string ResolveFilePath(string directory, string filename, string extension, bool allowPath = false)
+        {
+            if (string.IsNullOrWhiteSpace(filename))
+                return null;
+
+            bool hasSeparator = filename.IndexOfAny(new[] { '/', '\\' }) >= 0;
+            if (!allowPath && (hasSeparator || filename.Contains(":")))
+                return null;
+
+            string leaf = filename.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase)
+                ? filename : filename + "." + extension;
+            if (allowPath && (Path.IsPathRooted(filename) || hasSeparator))
+                return File.Exists(filename) ? filename : leaf;
+
+            string path = Path.Combine(directory, leaf);
+            if (File.Exists(path)) return path;
+            if (directory == "Decks")
+            {
+                foreach (string folder in new[] { ".", "..", "../deck" })
+                {
+                    path = Path.Combine(folder, filename);
+                    if (File.Exists(path)) return path;
+                    path = Path.Combine(folder, leaf);
+                    if (File.Exists(path)) return path;
+                }
+            }
+            return null;
+        }
+
+        private static IEnumerable<string> SplitPaths(string paths)
+        {
+            int i = 0;
+            while (i < paths.Length)
+            {
+                if (char.IsWhiteSpace(paths[i]) || paths[i] == ';')
+                {
+                    i++;
+                    continue;
+                }
+
+                string path;
+                if (paths[i] == '"' || paths[i] == '\'')
+                {
+                    int end = paths.IndexOf(paths[i], i + 1);
+                    if (end < 0)
+                        throw new FormatException("Missing closing quote in path list: " + paths);
+                    path = paths.Substring(i + 1, end - i - 1);
+                    i = end + 1;
+                    while (i < paths.Length && char.IsWhiteSpace(paths[i]))
+                        i++;
+                    if (i < paths.Length && paths[i] != ';')
+                        throw new FormatException("Expected ';' after quoted path: " + paths);
+                }
+                else
+                {
+                    int start = i;
+                    while (i < paths.Length && paths[i] != ';')
+                        i++;
+                    path = paths.Substring(start, i - start).TrimEnd();
+                }
+
+                if (path.Length > 0)
+                    yield return path;
+            }
         }
     }
 }

@@ -24,24 +24,17 @@ namespace WindBot
     {
         internal static void Run(int serverPort, ParameterizedThreadStart runCallback, ParseServerInfoCallback parseInfoCallback)
         {
-            byte[] botsJson;
-            try
-            {
-                botsJson = File.ReadAllBytes("bots.json");
-            }
-            catch (FileNotFoundException)
-            {
-                botsJson = Encoding.UTF8.GetBytes("{\"windbots\":[]}");
-            }
-
-            TcpListener mainServer = new TcpListener(IPAddress.Any, serverPort);
+            Server.LoadCatalog();
+            IPAddress address = Config.ServerAddress == "*" || Config.ServerAddress == "+"
+                ? IPAddress.Any : IPAddress.Parse(Config.ServerAddress);
+            TcpListener mainServer = new TcpListener(address, serverPort);
             mainServer.Start();
             while (true)
             {
                 try
                 {
                     Socket socket = mainServer.AcceptSocket();
-                    ThreadPool.QueueUserWorkItem(delegate { HandleServerSocket(socket, runCallback, parseInfoCallback, botsJson); });
+                    ThreadPool.QueueUserWorkItem(delegate { HandleServerSocket(socket, runCallback, parseInfoCallback); });
                 }
                 catch (Exception ex)
                 {
@@ -52,7 +45,7 @@ namespace WindBot
             }
         }
 
-        private static void HandleServerSocket(Socket socket, ParameterizedThreadStart runCallback, ParseServerInfoCallback parseInfoCallback, byte[] botsJson)
+        private static void HandleServerSocket(Socket socket, ParameterizedThreadStart runCallback, ParseServerInfoCallback parseInfoCallback)
         {
             bool handoffToBot = false;
             try
@@ -63,9 +56,18 @@ namespace WindBot
                 if (!TryReadHttpRequest(socket, out method, out rawUrl, out headers))
                     return;
 
-                if (method == "GET" && rawUrl.Split('?')[0] == "/bots")
+                string path = rawUrl.Split('?')[0];
+                if (path == "/runbot" || path.StartsWith("/logs/", StringComparison.Ordinal) ||
+                    path == "/bots" || path == "/bots.json" || path == "/favicon.ico")
                 {
-                    WriteHttpResponse(socket, 200, "OK", botsJson, "application/json");
+                    string allow;
+                    Server.ServerResponse result = Server.Dispatch(method, new Uri("http://localhost" + rawUrl), out allow);
+                    using (Stream body = result.Body)
+                    {
+                        socket.SendTimeout = 30000;
+                        WriteHttpResponse(socket, (int)result.Status, result.Status.ToString(), body,
+                            result.ContentType, method == "HEAD", allow);
+                    }
                     return;
                 }
 
@@ -257,16 +259,26 @@ namespace WindBot
 
         private static void WriteHttpResponse(Socket socket, int statusCode, string statusText, byte[] bodyBytes, string contentType)
         {
+            using (var body = new MemoryStream(bodyBytes, false))
+                WriteHttpResponse(socket, statusCode, statusText, body, contentType + "; charset=utf-8", false, null);
+        }
+
+        private static void WriteHttpResponse(Socket socket, int statusCode, string statusText, Stream body, string contentType, bool head, string allow)
+        {
             StringBuilder builder = new StringBuilder();
             builder.Append("HTTP/1.1 ").Append(statusCode).Append(' ').Append(statusText).Append("\r\n");
             builder.Append("Connection: close\r\n");
-            builder.Append("Content-Type: ").Append(contentType).Append("; charset=utf-8\r\n");
-            builder.Append("Content-Length: ").Append(bodyBytes.Length).Append("\r\n\r\n");
+            builder.Append("Content-Type: ").Append(contentType).Append("\r\n");
+            if (allow != null)
+                builder.Append("Allow: ").Append(allow).Append("\r\n");
+            if (contentType.StartsWith("application/json", StringComparison.Ordinal))
+                builder.Append("Cache-Control: no-store\r\n");
+            builder.Append("Content-Length: ").Append(body.Length).Append("\r\n\r\n");
             byte[] headerBytes = Encoding.ASCII.GetBytes(builder.ToString());
             using (NetworkStream stream = new NetworkStream(socket, false))
             {
                 stream.Write(headerBytes, 0, headerBytes.Length);
-                stream.Write(bodyBytes, 0, bodyBytes.Length);
+                if (!head) body.CopyTo(stream);
             }
         }
 
