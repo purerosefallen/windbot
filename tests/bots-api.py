@@ -81,8 +81,15 @@ with tempfile.TemporaryDirectory() as directory:
         assert request("/logs/invalid/save", method="POST")[0] == 400
         assert request("/logs/" + "a" * 32, method="DELETE")[0] == 409
         assert request("/?name=Probe&deck=Burn&host=127.0.0.1&port=1")[0] == 200
-        assert request("/?deck=Burn", {"Upgrade": "websocket", "Connection": "Upgrade",
-                       "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="})[0] == 101
+        upgrade = {"Upgrade": "websocket", "Connection": "keep-alive, Upgrade",
+                   "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
+        for path in ("/runbot", "/"):
+            assert request(path + "?deck=Burn", upgrade)[0] == 101
+        assert request("/runbot?deck=Burn", dict(upgrade, Connection="close"))[0] == 400
+        assert request("/runbot?deck=Burn", {**upgrade, "Sec-WebSocket-Version": "12"})[0] == 426
+        assert request("/runbot?deck=DefinitelyMissing", upgrade)[0] == 404
+        assert request("/runbot?deck=Burn")[0] == 400
+        assert request("/bots", upgrade)[0] == 200
         print("WindBot catalog bytes, reload, absence, HTTP summon and WS upgrade passed")
     finally:
         docker("rm", "-f", container)

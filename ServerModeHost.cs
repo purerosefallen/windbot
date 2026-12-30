@@ -57,7 +57,26 @@ namespace WindBot
                     return;
 
                 string path = rawUrl.Split('?')[0];
-                if (path == "/runbot" || path.StartsWith("/logs/", StringComparison.Ordinal) ||
+                string upgradeHeader = GetHeader(headers, "upgrade");
+                string connectionHeader = GetHeader(headers, "connection");
+                string webSocketKey = GetHeader(headers, "sec-websocket-key");
+                string webSocketVersion = GetHeader(headers, "sec-websocket-version");
+                bool isWebSocketRequest =
+                    string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(webSocketKey) &&
+                    !string.IsNullOrEmpty(upgradeHeader) &&
+                    upgradeHeader.Equals("websocket", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(connectionHeader) &&
+                    connectionHeader.IndexOf("upgrade", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                if (path == "/runbot" && !isWebSocketRequest &&
+                    (string.Equals(upgradeHeader, "websocket", StringComparison.OrdinalIgnoreCase) || webSocketKey != null))
+                {
+                    WriteHttpResponse(socket, 400, "Bad Request", "Invalid WebSocket upgrade");
+                    return;
+                }
+
+                if ((path == "/runbot" && !isWebSocketRequest) || path.StartsWith("/logs/", StringComparison.Ordinal) ||
                     path == "/bots" || path == "/bots.json" || path == "/favicon.ico")
                 {
                     string allow;
@@ -82,18 +101,6 @@ namespace WindBot
                     WriteHttpResponse(socket, 404, "Not Found", "");
                     return;
                 }
-
-                string upgradeHeader = GetHeader(headers, "upgrade");
-                string connectionHeader = GetHeader(headers, "connection");
-                string webSocketKey = GetHeader(headers, "sec-websocket-key");
-                string webSocketVersion = GetHeader(headers, "sec-websocket-version");
-                bool isWebSocketRequest =
-                    string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) &&
-                    !string.IsNullOrEmpty(webSocketKey) &&
-                    !string.IsNullOrEmpty(upgradeHeader) &&
-                    upgradeHeader.Equals("websocket", StringComparison.OrdinalIgnoreCase) &&
-                    !string.IsNullOrEmpty(connectionHeader) &&
-                    connectionHeader.IndexOf("upgrade", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 if (isWebSocketRequest)
                 {
@@ -130,6 +137,10 @@ namespace WindBot
                     Thread workThread = new Thread(runCallback);
                     workThread.Start(request);
                     handoffToBot = true;
+                    if (path == "/")
+                        Logger.WriteLine("WS / is deprecated. Use WS /runbot instead.");
+                    else if (path == "/runbot")
+                        Logger.WriteLine("WS /runbot connected.");
                     return;
                 }
 

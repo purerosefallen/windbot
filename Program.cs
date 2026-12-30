@@ -95,7 +95,7 @@ namespace WindBot
         private static void RunAsServer(int ServerPort)
         {
             Logger.WriteLine("WindBot server start successed.");
-            Logger.WriteLine("HTTP GET http://127.0.0.1:" + ServerPort + "/?name=WindBot&host=127.0.0.1&port=7911 to call the bot.");
+            Logger.WriteLine("HTTP GET http://127.0.0.1:" + ServerPort + "/runbot?name=WindBot&deck=Burn&host=127.0.0.1&port=7911&password=example to call the bot. Use WS /runbot for reverse WebSocket.");
             ServerModeHost.Run(ServerPort, new ParameterizedThreadStart(Run), delegate (string rawUrl, out WindBotInfo Info, out string port)
             {
                 Info = new WindBotInfo();

@@ -2,6 +2,7 @@
 
 ## Current (latest)
 
+ - Support reverse WebSocket connections at `/runbot`. The previous WebSocket path `/` is deprecated.
  - New deck: Amazoness
  - Support Base64-encoded custom deck lists via `DeckCode` or the `/runbot` parameter `deckcode`. `DeckCode` takes precedence over `DeckFile`
  - Add `Seed` for repeatable bot decisions
@@ -22,7 +23,7 @@
  - Exit after at most 15 seconds when the card database is missing instead of waiting indefinitely for a keypress
  - Breaking: WindBot now loads `WindBot.user.conf` automatically at startup
  - Breaking: Database lookup now follows `DbPath` only. The shipped configuration includes `../cards.cdb`. YGOPro2 users should add `../cdb/cards.cdb`
- - Breaking: ServerMode now requires both `deck` and a nonblank `password` on every `/runbot` request
+ - Breaking: ServerMode now requires both `deck` and a nonblank `password` on every ordinary HTTP `/runbot` request
  - Breaking: WindBot resolves bare `DeckFile` names under `Decks/` and other relative paths from the working directory. `Dialog` accepts only file names under `Dialogs/`
  - Breaking: BotWrapper on Linux and macOS now requires Python 3.6+ and Mono. Replace the old shell launcher with `BotWrapper.py` as `bot`
  - Load typed settings at startup and share bot defaults across both modes

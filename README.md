@@ -185,7 +185,7 @@ http://127.0.0.1:2399/?name=%E2%91%A8&deck=Blue-Eyes&host=127.0.0.1&port=7911&di
 
 Query parameter names are lowercase. Supported parameters are `name`, `deck`, `deckfile`, `deckcode`, `host`, `port`, `dialog`, `version`, `password`, `hand`, `debug`, `chat`, and `realip`. The `name` and `host` parameters are required, along with `port` unless the host URL already contains the connection endpoint. An unknown explicit `deck` is rejected.
 
-In addition to ordinary HTTP requests that start outbound TCP or WebSocket clients, this branch accepts a WebSocket upgrade and uses the accepted connection as a reverse-WebSocket YGOPro client.
+**Reverse WebSocket.** Connect to `ws://127.0.0.1:2399/runbot?deck=Burn` to use the upgraded connection for YGOPro packets. A successful upgrade returns HTTP 101. This transport keeps the existing reverse WebSocket parameters. It needs no callback `host` or `port`. The legacy WebSocket path `/` is deprecated and remains available for existing clients.
 
 **Disk usage in server mode.** Use `DebugLogSave=Error` to limit automatic saving to duels with errors or unknown results. Each bot applies the policy independently. WindBot does not rotate saved files, so monitor free space and arrange regular cleanup. Use `Debug=False` to disable recording entirely.
 
