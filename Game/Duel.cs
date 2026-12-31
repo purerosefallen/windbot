@@ -100,9 +100,9 @@ namespace WindBot.Game
             if (isXyz)
             {
                 ClientCard card = cards[seq];
-                if (card == null || subSeq >= card.Overlays.Count)
+                if (card == null || subSeq >= card.RawOverlays.Count)
                     return null;
-                return new ClientCard(card.Overlays[subSeq], CardLocation.Overlay, 0, 0);
+                return new ClientCard(card.RawOverlays[subSeq], CardLocation.Overlay, 0, 0);
             }
 
             return cards[seq];
@@ -116,6 +116,7 @@ namespace WindBot.Game
 
         public void AddCard(CardLocation loc, ClientCard card, int player, int seq, int pos, int id)
         {
+            card.Duel = this;
             card.Location = loc;
             card.Sequence = seq;
             card.Position = pos;

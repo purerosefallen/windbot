@@ -20,9 +20,22 @@ variables:
   extends: .docker-op
   stage: build
   script:
-    - docker build --pull --no-cache -t $TARGET_IMAGE .
-    - docker push $TARGET_IMAGE
-
+    - |-
+      if [ -z "${DOCKER_CI_ARCH:-}" ]; then
+        case "$(uname -m)" in
+          x86_64) DOCKER_CI_ARCH=x86 ;;
+          aarch64) DOCKER_CI_ARCH=arm ;;
+          *) exit 2 ;;
+        esac
+      fi
+      DOCKER_CI_VARIANT="${DOCKER_CI_VARIANT:-image}"
+    - |
+      DOCKER_CI_BUILD_MODE=push
+      DOCKER_CI_NO_CACHE="true"
+      ci_destination="$TARGET_IMAGE"
+      DOCKER_CI_IMAGE="${ci_destination%:*}"
+      DOCKER_CI_BUILD_TAGS="${ci_destination##*:}"
+    - !reference ['.docker-ci:build', script]
 build:
   stage: build
   dependencies: []
@@ -48,7 +61,7 @@ build:
     #- rm -rf WindBot/WindBot.exe.config
     - mv -f BotWrapper/bin/Release/Bot.exe .
     - mv -f BotWrapper/bin/Release/bot.conf .
-    - mv -f BotWrapper/BotWrapper.sh ./bot
+    - mv -f BotWrapper/BotWrapper.py ./bot
     - chmod +x ./bot
     - mkdir dist
     - 7z a -mx9 dist/WindBot.7z WindBot Bot.exe bot.conf

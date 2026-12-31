@@ -46,7 +46,7 @@ namespace WindBot.Game.AI.Decks
             public const int IP = 65741786;
 
             public const int Token = 10389143;
-            public const int Token_2 = 44097051;
+            public const int MechaPhantomBeastToken = 31533705;
         }
         bool isSummoned = false;
         bool onlyXyzSummon = false;
@@ -141,12 +141,6 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.KashtiraTearlaments, DefaultSummon);
             AddExecutor(ExecutorType.SpellSet, SpellSet);
             AddExecutor(ExecutorType.Repos, DefaultRepos);
-        }
-
-        public override bool OnSelectHand()
-        {
-            // go first
-            return true;
         }
 
         public override void OnNewTurn()
@@ -271,7 +265,7 @@ namespace WindBot.Game.AI.Decks
                 List<ClientCard> resCards = new List<ClientCard>();
                 foreach (var card in copyCards)
                 {
-                    if (card != null && (keyCardsId.Contains(card.Id) || (card.Alias != 0 && keyCardsId.Contains(card.Alias))))
+                    if (card != null && card.IsCode(keyCardsId))
                         preCards.Add(card);
                     else resCards.Add(card);
                 }
@@ -366,13 +360,13 @@ namespace WindBot.Game.AI.Decks
                 foreach (var card in cards)
                 {
                     if (card == null || (card.IsExtraCard() && card.Id != CardId.DiablosistheMindHacker) || card.IsFacedown()) continue;
-                    if (card.Id == CardId.Token || card.Id == CardId.Token_2)
+                    if (card.IsCode(CardId.Token, CardId.MechaPhantomBeastToken))
                         tRelease.Add(card);
                     else nRelease.Add(card);
                 }
                 if (opt_1)
                 {
-                    IList<int> cardsId = new List<int>() { CardId.Token, CardId.Token_2 };
+                    IList<int> cardsId = new List<int>() { CardId.Token, CardId.MechaPhantomBeastToken };
                     tRelease = CardsIdToClientCards(cardsId, tRelease, false).ToList();
                     if(tRelease?.Count > 0) nRelease.AddRange(tRelease);
                     if (nRelease.Count <= 0) return null;
@@ -553,32 +547,19 @@ namespace WindBot.Game.AI.Decks
             }
             return res.Count < 0 ? null : res;
         }
-        private IList<ClientCard> CardsIdToClientCards(IList<int> cardsId, IList<ClientCard> cardsList, bool uniqueId = true, bool alias = true)
+        private IList<ClientCard> CardsIdToClientCards(IList<int> cardsId, IList<ClientCard> cardsList, bool uniqueId = true)
         {
             if (cardsList?.Count() <= 0 || cardsId?.Count() <= 0) return new List<ClientCard>();
             List<ClientCard> res = new List<ClientCard>();
             foreach (var cardid in cardsId)
             {
-                List<ClientCard> cards = cardsList.Where(card => card != null && (card.Id == cardid || ((card.Alias != 0 && cardid == card.Alias) & alias))).ToList();
+                List<ClientCard> cards = cardsList.Where(card => card != null && card.IsCode(cardid)).ToList();
                 if (cards?.Count <= 0) continue;
                 cards.Sort(CardContainer.CompareCardAttack);
                 if (uniqueId) res.Add(cards.First());
                 else res.AddRange(cards);
             }
             return res;
-        }
-        private IList<int> ClientCardsToCardsId(IList<ClientCard> cardsList, bool uniqueId = false, bool alias = false)
-        {
-            if (cardsList == null) return null;
-            if (cardsList.Count <= 0) return new List<int>();
-            IList<int> res = new List<int>();
-            foreach (var card in cardsList)
-            {
-                if (card == null) continue;
-                if (card.Alias != 0 && alias && !(res.Contains(card.Alias) & uniqueId)) res.Add(card.Alias);
-                else if (card.Id != 0 && !(res.Contains(card.Id) & uniqueId)) res.Add(card.Id);
-            }
-            return res.Count < 0 ? null : res;
         }
         private bool DefaultRepos()
         {
@@ -670,21 +651,20 @@ namespace WindBot.Game.AI.Decks
         }
         private bool CupidPitchSummon()
         {
-            if (!Bot.HasInMonstersZone(CardId.Token_2) && !Bot.HasInMonstersZone(CardId.MechaPhantom)) return false;
-            IList<int> cardsId = new List<int>() { CardId.MechaPhantom, CardId.Token_2 };
-            IList<ClientCard> cards = CardsIdToClientCards(cardsId, Bot.GetMonsters(), false);
-            if (cards?.Count <= 0) return false;
-            AI.SelectMaterials(cards);
+            List<ClientCard> materials = Util.GetSynchroMaterials(Bot.GetFaceupMonsters(), Card.Level, 1, 1,
+                allowMoreNonTuners: false, tunerFilter: c => c.IsCode(CardId.MechaPhantom),
+                nonTunerFilter: c => c.IsCode(CardId.MechaPhantomBeastToken)).FirstOrDefault();
+            if (materials == null) return false;
+            AI.SelectMaterials(materials);
             return true;
-
         }
         private bool BorreloadSavageDragonSummon()
         {
-            if (!Bot.HasInMonstersZone(CardId.Token_2) && !Bot.HasInMonstersZone(CardId.CupidPitch)) return false;
-            IList<int> cardsId = new List<int>() { CardId.CupidPitch, CardId.Token_2 };
-            IList<ClientCard> cards = CardsIdToClientCards(cardsId, Bot.GetMonsters(), false);
-            if (cards?.Count <= 0) return false;
-            AI.SelectMaterials(cards);
+            List<ClientCard> materials = Util.GetSynchroMaterials(Bot.GetFaceupMonsters(), Card.Level, 1, 1,
+                allowMoreNonTuners: false, tunerFilter: c => c.IsCode(CardId.CupidPitch),
+                nonTunerFilter: c => c.IsCode(CardId.MechaPhantomBeastToken)).FirstOrDefault();
+            if (materials == null) return false;
+            AI.SelectMaterials(materials);
             link_mode = false;
             return true;
         }
@@ -700,7 +680,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool IPSummon()
         {
-            if (!Bot.HasInMonstersZone(CardId.Token) && !Bot.HasInMonstersZone(CardId.Token_2)) return false;
+            if (!Bot.HasInMonstersZone(CardId.Token) && !Bot.HasInMonstersZone(CardId.MechaPhantomBeastToken)) return false;
             if (!Bot.HasInExtra(CardId.MechaPhantomBeastAuroradon) || !(Bot.HasInExtra(CardId.MekkKnightCrusadiaAvramax) && (Bot.HasInExtra(CardId.QliphortGenius) || Bot.HasInMonstersZone(CardId.QliphortGenius, false, false, true)))) return false;
             List<ClientCard> cards = Bot.GetMonsters().Where(card => card != null && !card.HasType(CardType.Link) && card.IsFaceup() && card.HasType(CardType.Monster) && !card.HasType(CardType.Xyz)).ToList();
             if (cards?.Count < 2 && !link_mode) return false;
@@ -738,7 +718,7 @@ namespace WindBot.Game.AI.Decks
                 foreach (var card in Bot.GetMonsters())
                 {
                     if (card == null || (card.IsExtraCard() && card.Id != CardId.DiablosistheMindHacker) || card.IsFacedown()) continue;
-                    if (card.Id == CardId.Token || card.Id == CardId.Token_2)
+                    if (card.IsCode(CardId.Token, CardId.MechaPhantomBeastToken))
                         tRelease.Add(card);
                     else nRelease.Add(card);
                 }
@@ -859,7 +839,9 @@ namespace WindBot.Game.AI.Decks
             if (!Bot.HasInDeck(CardId.MechaPhantom)) return false;
             if (Bot.GetMonsterCount() >= 4) return false;
             if (onlyXyzSummon || activate_DimensionShifter || Bot.HasInMonstersZone(CardId.KashtiraAriseHeart,true,false,true)) return false;
-            if (!Bot.HasInExtra(CardId.MekkKnightCrusadiaAvramax) && !(Bot.HasInExtra(CardId.CupidPitch) || Bot.HasInExtra(CardId.BorreloadSavageDragon))) return false;
+            bool canMakeSavage = Bot.HasInExtra(CardId.MechaPhantomBeastAuroradon)
+                && Bot.HasInExtra(CardId.CupidPitch) && Bot.HasInExtra(CardId.BorreloadSavageDragon);
+            if (!Bot.HasInExtra(CardId.MekkKnightCrusadiaAvramax) && !canMakeSavage) return false;
             //if (!XyzCheck()) return false;
             link_mode = true;
             return DiablosistheMindHackerSummon();
@@ -994,7 +976,7 @@ namespace WindBot.Game.AI.Decks
             if (Bot.HasInMonstersZone(CardId.KashtiraShangriIra,false,false,true) && !activate_KashtiraShangriIra) return false;
             if (activate_KashtiraShangriIra)
             {
-                List<ClientCard> materials = Bot.GetMonsters().GetMatchingCards(card => !card.IsExtraCard() && card.IsFaceup() && Card.HasSetcode(0x189)).ToList();
+                List<ClientCard> materials = Bot.GetMonsters().GetMatchingCards(card => !card.IsExtraCard() && card.IsFaceup() && card.HasSetcode(0x189)).ToList();
                 if (materials.Count() <= 0) return false;
                 materials.Sort(CardContainer.CompareCardAttack);
                 materials.Sort(CardContainer.CompareCardLevel);
@@ -1215,7 +1197,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Hand)
             {
                 if (Bot.HasInDeck(CardId.KashtiraBigBang) && Bot.GetMonsters().GetMatchingCards(card => card != null && card.HasType(CardType.Xyz)
-                        && card.HasSetcode(0x189) && card.IsFaceup() && card.Overlays.Count > 0).Count > 0)
+                        && card.HasSetcode(0x189) && card.IsFaceup() && card.OverlayCount > 0).Count > 0)
                 {
                     AI.SelectCard(CardId.KashtiraBigBang);
                 }

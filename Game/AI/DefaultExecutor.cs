@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 using WindBot;
 using WindBot.Game;
@@ -49,6 +50,15 @@ namespace WindBot.Game.AI
             public const int JudgmentDragon = 57774843;
             public const int TopologicTrisbaena = 72529749;
             public const int EvilswarmExcitonKnight = 46772449;
+            public const int TrishulaDragonOfTheIceBarrier = 52687916;
+            public const int BrionacDragonOfTheIceBarrier = 50321796;
+            public const int GorzTheEmissaryOfDarkness = 44330098;
+            public const int CyberDragon = 70095154;
+            public const int ReinforcementOfTheArmy = 32807846;
+            public const int EEmergencyCall = 213326;
+            public const int MonsterReborn = 83764718;
+            public const int PotOfDuality = 98645731;
+            public const int TrapDustshoot = 64697231;
             public const int HarpiesFeatherDuster = 18144506;
             public const int DarkMagicAttack = 2314238;
             public const int MysticalSpaceTyphoon = 5318639;
@@ -89,6 +99,7 @@ namespace WindBot.Game.AI
             public const int DarkHole = 53129443;
             public const int Raigeki = 12580477;
             public const int SmashingGround = 97169186;
+            public const int ForbiddenLance = 27243130;
             public const int PotOfDesires = 35261759;
             public const int AllureofDarkness = 1475311;
             public const int DimensionalBarrier = 83326048;
@@ -97,6 +108,11 @@ namespace WindBot.Game.AI
             public const int ChickenGame = 67616300;
             public const int SantaClaws = 46565218;
 
+            public const int BorreloadDragon = 31833038;
+            public const int KnightmarePhoenix = 2857636;
+            public const int KnightmareCerberus = 75452921;
+            public const int KnightmareUnicorn = 38342335;
+            public const int KnightmareGryphon = 65330383;
             public const int CastelTheSkyblasterMusketeer = 82633039;
             public const int CrystalWingSynchroDragon = 50954680;
             public const int NumberS39UtopiaTheLightning = 56832966;
@@ -274,6 +290,7 @@ namespace WindBot.Game.AI
             public const int Ghostrick = 0x8d;
             public const int OddEyes = 0x99;
             public const int Performapal = 0x9f;
+            public const int Qli = 0xaa;
             public const int Performage = 0xc6;
             public const int BlueEyes = 0xdd;
             public const int Amorphage = 0xe0;
@@ -432,9 +449,18 @@ namespace WindBot.Game.AI
         /// <returns>false if the attack shouldn't be done.</returns>
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
+            return DefaultPreBattleBetween(attacker, defender, false);
+        }
+
+        protected bool DefaultPreBattleBetween(ClientCard attacker, ClientCard defender, bool canBanishAfterDamage)
+        {
+            canBanishAfterDamage = canBanishAfterDamage && !attacker.IsDisabled() &&
+                defender.IsFaceup() && !defender.IsMonsterHasPreventActivationEffectInBattle();
+            bool catastorCanDestroy = attacker.IsCode(_CardId.AllyOfJusticeCatastor) && !attacker.IsDisabled() &&
+                DefaultIsCatastorTarget(defender);
             if (!attacker.IsMonsterHasPreventActivationEffectInBattle())
             {
-                if (defender.IsMonsterInvincible() && defender.IsDefense())
+                if (defender.IsMonsterInvincible() && defender.IsDefense() && !canBanishAfterDamage)
                     return false;
 
                 if (defender.IsMonsterDangerous())
@@ -442,7 +468,7 @@ namespace WindBot.Game.AI
                     bool canIgnoreIt = !attacker.IsDisabled() && (
                         attacker.IsCode(_CardId.UltimateConductorTytanno) && defender.IsDefense() ||
                         attacker.IsCode(_CardId.ElShaddollConstruct) && defender.IsSpecialSummoned ||
-                        attacker.IsCode(_CardId.AllyOfJusticeCatastor) && !defender.HasAttribute(CardAttribute.Dark));
+                        catastorCanDestroy);
                     if (!canIgnoreIt)
                         return false;
                 }
@@ -458,7 +484,7 @@ namespace WindBot.Game.AI
                     if (defender.IsCode(_CardId.CrystalWingSynchroDragon) && defender.IsAttack() && attacker.Level >= 5)
                         defender.RealPower += attacker.Attack;
 
-                    if (defender.IsCode(_CardId.AllyOfJusticeCatastor) && !attacker.HasAttribute(CardAttribute.Dark))
+                    if (defender.IsCode(_CardId.AllyOfJusticeCatastor) && DefaultIsCatastorTarget(attacker))
                         return false;
 
                     if (defender.IsCode(_CardId.NumberS39UtopiaTheLightning) && defender.IsAttack() && defender.HasXyzMaterial(2, _CardId.Number39Utopia))
@@ -471,6 +497,9 @@ namespace WindBot.Game.AI
                         defender.RealPower += 3000;
                 }
             }
+
+            if (catastorCanDestroy)
+                attacker.RealPower = Math.Max(attacker.RealPower, defender.RealPower + 1);
 
             if (!defender.IsMonsterHasPreventActivationEffectInBattle())
             {
@@ -541,8 +570,11 @@ namespace WindBot.Game.AI
             if (defender.IsCode(_CardId.RescueACEHydrant) && !defender.IsDisabled() && Enemy.GetMonsters().Any(monster => monster.HasSetcode(_Setcode.RescueACE) && !monster.IsCode(_CardId.RescueACEHydrant)))
                 return false;
 
-            if (Enemy.HasInSpellZone(_CardId.BarrierOfTheVoicelessVoice, true) && Enemy.HasInMonstersZone(_CardId.LoThePrayersOfTheVoicelessVoice, faceUp: true)
-                && Enemy.GetMonsters().Any(card => card.HasType(CardType.Ritual) && card.IsFaceup()) && !defender.HasType(CardType.Ritual))
+            if ((defender.IsFacedown() || !defender.HasType(CardType.Ritual)) &&
+                Enemy.HasInSpellZone(_CardId.BarrierOfTheVoicelessVoice, notDisabled: true, faceUp: true) &&
+                Enemy.MonsterZone.Any(ritual => ritual != null && ritual.IsFaceup() && ritual.HasType(CardType.Ritual) && ritual.HasAttribute(CardAttribute.Light) &&
+                    (Enemy.HasInSpellZone(_CardId.LoThePrayersOfTheVoicelessVoice, faceUp: true) ||
+                     Enemy.MonsterZone.Any(lo => lo != null && lo != ritual && lo.IsFaceup() && lo.IsCode(_CardId.LoThePrayersOfTheVoicelessVoice)))))
                 return false;
 
             if (Enemy.HasInSpellZone(_CardId.ElfnotesRhapsodiaOfMadness, true))
@@ -551,6 +583,11 @@ namespace WindBot.Game.AI
                 if (centerMonster != null && defender != centerMonster)
                     return false;
             }
+
+            // 伤害计算后才能除外，必须先承受修正后的战斗伤害。
+            if (canBanishAfterDamage && defender.RealPower >= attacker.RealPower &&
+                defender.RealPower - attacker.RealPower < Bot.LifePoints)
+                attacker.RealPower = defender.RealPower + 1;
 
             return true;
         }
@@ -623,6 +660,20 @@ namespace WindBot.Game.AI
             return card.Level <= 4 && Bot.GetMonsters().Count(m => m.IsFaceup()) == 0 && Util.IsAllEnemyBetterThanValue(card.Attack, true);
         }
 
+        protected virtual IEnumerable<ClientCard> GetBrionacCosts()
+        {
+            return Bot.Hand.OrderByDescending(c => Bot.Hand.Count(h => h.IsCode(c.Id))).ThenBy(c => c.Attack);
+        }
+
+        protected virtual IEnumerable<ClientCard> GetBrionacTargets(ClientCard brionac)
+        {
+            ClientCard preferred = Util.GetBestEnemyMonster(true, true);
+            return Enemy.GetFaceupMonsters()
+                .Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget() &&
+                    (c.IsExtraCard() || c.IsMonsterInvincible() || c.GetDefensePower() >= brionac.Attack))
+                .OrderByDescending(c => c == preferred).ThenByDescending(c => c.IsExtraCard()).ThenByDescending(c => c.GetDefensePower());
+        }
+
         /// <summary>
         /// Called when the AI has to select one or more cards.
         /// </summary>
@@ -634,7 +685,35 @@ namespace WindBot.Game.AI
         /// <returns>A new list containing the selected cards.</returns>
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
+            ClientCard chain = Duel.GetCurrentChainCard();
+            if (chain != null && chain.Controller == 0 && chain.IsCode(_CardId.BrionacDragonOfTheIceBarrier))
+            {
+                if (hint == HintMsg.Discard)
+                {
+                    // 旧效果可反复发动，每次只弃一张。SelectSubGroup 已选的牌仍在手中，但不再是候选，因此要先截取再过滤。
+                    int limit = Config.UsePreErrataEffects ? 1 : GetBrionacTargets(chain).Count();
+                    List<ClientCard> costs = GetBrionacCosts().Take(limit).Where(cards.Contains).Take(max).ToList();
+                    return costs.Count >= min ? costs : null;
+                }
+                if (hint == HintMsg.ReturnToHand)
+                {
+                    // 旧效果也会给出己方卡，优先用对方的其他合法目标补足实际弃牌数。
+                    return GetBrionacTargets(chain).Where(cards.Contains).Concat(cards.OrderByDescending(c => c.Controller == 1))
+                        .Distinct().Take(min).ToList();
+                }
+            }
+
             ChainInfo currentSolving = Duel.GetCurrentSolvingChainInfo();
+            if (currentSolving != null && currentSolving.ActivatePlayer == 0 && min == 1 && max == 1 && cards.Count > 0)
+            {
+                // 滑槽公开手牌时只同步卡号，攻击力要从卡片数据库读取。
+                if (currentSolving.IsActivateCode(_CardId.TrapDustshoot) && hint == HintMsg.ToDeck)
+                    return cards.OrderByDescending(c => c.IsCode(_CardId.GorzTheEmissaryOfDarkness, _CardId.ThunderKingRaiOh))
+                        .ThenByDescending(c => c.IsMonsterDangerous()).ThenByDescending(c => c.Data?.Attack ?? 0).Take(1).ToList();
+                if (currentSolving.IsActivateCode(_CardId.TrishulaDragonOfTheIceBarrier) && hint == HintMsg.Remove)
+                    return cards.OrderByDescending(c => c.IsMonsterDangerous()).ThenByDescending(c => c.Attack).Take(1).ToList();
+            }
+
             if (currentSolving != null &&
                 currentSolving.IsActivateCode(_CardId.DogmatikaAlbaZoa) &&
                 currentSolving.ActivatePlayer == 1)
@@ -777,21 +856,16 @@ namespace WindBot.Game.AI
                     retaliatingCSummonedByOwnEffect.Remove(card);
                 // 用发动快照识别卡名，避免 RelatedCard 离场后 Id 变化
                 ChainInfo currentSolvingChain = Duel.GetCurrentSolvingChainInfo();
-                if (currentSolvingChain != null && currentLocation == (int)CardLocation.Removed)
+                if (currentSolvingChain != null && currentLocation == (int)CardLocation.Removed && card.Id > 0)
                 {
-                    int originId = card.Id;
-                    if (card.Data != null)
-                    {
-                        if (card.Data.Alias > 0) originId = card.Data.Alias;
-                        else originId = card.Id;
-                    }
+                    int originalCodeRule = card.OriginalCodeRule;
                     if (currentSolvingChain.IsActivateCode(_CardId.CalledByTheGrave))
                     {
-                        calledbytheGraveIdCountMap[originId] = 2;
+                        calledbytheGraveIdCountMap[originalCodeRule] = 2;
                     }
                     if (currentSolvingChain.IsActivateCode(_CardId.CrossoutDesignator))
                     {
-                        crossoutDesignatorIdList.Add(originId);
+                        crossoutDesignatorIdList.Add(originalCodeRule);
                     }
                 }
             }
@@ -841,10 +915,9 @@ namespace WindBot.Game.AI
             }
 
             List<ClientCard> spells = Enemy.GetSpells();
-            if (spells.Count == 0)
-                return false;
+            spells.RemoveAll(card => card.IsShouldNotBeTarget());
 
-            ClientCard selected = Enemy.SpellZone.GetFloodgate();
+            ClientCard selected = spells.GetFloodgate();
 
             if (selected == null)
             {
@@ -876,20 +949,9 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool DefaultGalaxyCyclone()
         {
-            List<ClientCard> spells = Enemy.GetSpells();
-            if (spells.Count == 0)
-                return false;
-
-            ClientCard selected = null;
-
-            if (Card.Location == CardLocation.Grave)
-            {
-                selected = Util.GetBestEnemySpell(true);
-            }
-            else
-            {
-                selected = spells.FirstOrDefault(card => card.IsFacedown());
-            }
+            ClientCard selected = Card.Location == CardLocation.Grave
+                ? Util.GetBestEnemySpell(true, true)
+                : Enemy.GetSpells().FirstOrDefault(card => card.IsFacedown() && !card.IsShouldNotBeTarget());
 
             if (selected == null)
                 return false;
@@ -899,22 +961,23 @@ namespace WindBot.Game.AI
         }
 
         /// <summary>
-        /// Set the highest ATK level 4+ effect enemy monster.
+        /// Set the highest ATK enemy Xyz or Level 5+ Effect Monster.
         /// </summary>
         protected bool DefaultBookOfMoon()
         {
-            if (Util.IsAllEnemyBetter(true))
-            {
-                ClientCard monster = Enemy.GetMonsters()
-                    .Where(card => !IsCardAlreadyHandledInCurrentChain(card))
-                    .GetHighestAttackMonster(true);
-                if (monster != null && monster.HasType(CardType.Effect) && !monster.HasType(CardType.Link) && (monster.HasType(CardType.Xyz) || monster.Level > 4))
-                {
-                    AI.SelectCard(monster);
-                    return true;
-                }
-            }
-            return false;
+            if (!Util.IsAllEnemyBetter(true))
+                return false;
+
+            ClientCard monster = Enemy.GetMonsters()
+                .Where(card => card.HasType(CardType.Effect) && !card.HasType(CardType.Link) &&
+                    (card.HasType(CardType.Xyz) || card.Level > 4) && !Duel.SummoningCards.Contains(card) &&
+                    !IsCardAlreadyHandledInCurrentChain(card) && !card.IsShouldNotBeSpellTrapTarget())
+                .GetHighestAttackMonster(true);
+            if (monster == null)
+                return false;
+
+            AI.SelectCard(monster);
+            return true;
         }
 
         /// <summary>
@@ -922,22 +985,38 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool DefaultCompulsoryEvacuationDevice()
         {
-            ClientCard target = Util.GetProblematicEnemyMonster(0, true);
-            if (target != null && !IsCardAlreadyHandledInCurrentChain(target))
-            {
-                AI.SelectCard(target);
-                return true;
-            }
-            if (Util.IsChainTarget(Card))
-            {
-                ClientCard monster = Util.GetBestEnemyMonster(false, true);
-                if (monster != null && !IsCardAlreadyHandledInCurrentChain(monster))
-                {
-                    AI.SelectCard(monster);
-                    return true;
-                }
-            }
-            return false;
+            var monsters = Enemy.GetMonsters().Where(card => !card.IsShouldNotBeTarget() &&
+                !card.IsShouldNotBeSpellTrapTarget() && !IsCardAlreadyHandledInCurrentChain(card)).ToList();
+            ClientCard target = Util.IsChainTarget(Card)
+                ? Util.GetBestEnemyMonster(monsters)
+                : Util.GetProblematicEnemyMonster(monsters);
+            if (target == null)
+                return false;
+
+            AI.SelectCard(target);
+            return true;
+        }
+
+        protected bool DefaultCrackdown(bool onlyWhenAttacked)
+        {
+            if (onlyWhenAttacked && !Bot.UnderAttack)
+                return false;
+
+            var monsters = Enemy.MonsterZone.GetMonsters()
+                .Where(monster => !monster.IsShouldNotBeSpellTrapTarget())
+                .Where(monster => !Duel.CurrentChainInfo.Any(chain =>
+                    chain.ActivatePlayer == 0 && chain.IsActivateCode(_CardId.Crackdown) && chain.Targets.Contains(monster)))
+                .ToList();
+            ClientCard target = null;
+            if (!onlyWhenAttacked)
+                target = monsters.GetFloodgate(true) ?? monsters.GetDangerousMonster(true);
+            if (target == null && (Bot.UnderAttack || DefaultOnBecomeTarget()))
+                target = Util.GetOneEnemyBetterThanValue(monsters, Util.GetBestAttack(Bot), onlyATK: true, canBeTarget: true);
+            if (target == null)
+                return false;
+
+            AI.SelectCard(target);
+            return true;
         }
 
         /// <summary>
@@ -947,7 +1026,10 @@ namespace WindBot.Game.AI
         {
             if (!Util.IsAllEnemyBetter(true))
                 return false;
-            ClientCard selected = Bot.Graveyard.GetMatchingCards(card => card.IsCanRevive()).OrderByDescending(card => card.Attack).FirstOrDefault();
+            ClientCard selected = Bot.GetGraveyardMonsters().Where(card => card.IsCanRevive())
+                .OrderByDescending(card => card.Attack).FirstOrDefault();
+            if (selected == null)
+                return false;
             AI.SelectCard(selected);
             return true;
         }
@@ -1046,14 +1128,14 @@ namespace WindBot.Game.AI
                 _CardId.EffectVeiler,
                 _CardId.ArtifactLancea
             };
-            if (Duel.LastChainPlayer == 1)
+            if (Duel.LastChainPlayer == 1 && UniqueFaceupSpell())
             {
                 foreach (int id in targetList)
                 {
                     if (Util.GetLastChainCard().IsCode(id))
                     {
                         AI.SelectCard(id);
-                        return UniqueFaceupSpell();
+                        return true;
                     }
                 }
             }
@@ -1097,11 +1179,15 @@ namespace WindBot.Game.AI
         /// <summary>
         /// Return the enemy monster that should be disabled by the default logic.
         /// </summary>
-        protected ClientCard DefaultGetDisableMonsterTarget()
+        protected ClientCard DefaultGetDisableMonsterTarget(bool canBeTarget = true)
         {
+            bool monsterEffect = Card != null && Card.HasType(CardType.Monster);
+            Func<ClientCard, bool> eligible = card => !canBeTarget || (!card.IsShouldNotBeTarget() &&
+                !(monsterEffect ? card.IsShouldNotBeMonsterTarget() : card.IsShouldNotBeSpellTrapTarget()));
+
             if (Duel.Player == 1)
             {
-                ClientCard target = Enemy.MonsterZone.GetShouldBeDisabledBeforeItUseEffectMonster();
+                ClientCard target = Enemy.GetMonsters().Where(eligible).GetShouldBeDisabledBeforeItUseEffectMonster(false);
                 if (target != null)
                     return target;
             }
@@ -1109,14 +1195,14 @@ namespace WindBot.Game.AI
             ClientCard LastChainCard = Util.GetLastChainCard();
 
             if (LastChainCard != null && LastChainCard.Controller == 1 && LastChainCard.Location == CardLocation.MonsterZone &&
-                !LastChainCard.IsDisabled() && !LastChainCard.IsShouldNotBeTarget() && !LastChainCard.IsShouldNotBeSpellTrapTarget())
+                !LastChainCard.IsDisabled() && eligible(LastChainCard))
             {
                 return LastChainCard;
             }
 
             if (Bot.BattlingMonster != null && Enemy.BattlingMonster != null)
             {
-                if (!Enemy.BattlingMonster.IsDisabled() && Enemy.BattlingMonster.IsCode(_CardId.EaterOfMillions))
+                if (!Enemy.BattlingMonster.IsDisabled() && Enemy.BattlingMonster.IsCode(_CardId.EaterOfMillions) && eligible(Enemy.BattlingMonster))
                 {
                     return Enemy.BattlingMonster;
                 }
@@ -1125,7 +1211,7 @@ namespace WindBot.Game.AI
             if (Duel.Phase == DuelPhase.BattleStart && Duel.Player == 1)
             {
                 ClientCard target = Enemy.MonsterZone.GetFirstMatchingCard(card =>
-                    card.IsCode(_CardId.NumberS39UtopiaTheLightning) && !card.IsDisabled());
+                    card.IsCode(_CardId.NumberS39UtopiaTheLightning) && !card.IsDisabled() && eligible(card));
                 if (target != null)
                     return target;
             }
@@ -1148,6 +1234,20 @@ namespace WindBot.Game.AI
             }
 
             return !Util.IsChainTargetOnly(Card) && !(Duel.Player == 0 && Duel.LastChainPlayer == -1) && !DefaultOnlyHorusSpSummoning() && DefaultTrap();
+        }
+
+        /// <summary>
+        /// Activate only if it is safe to use Solemn Judgment conservatively, considering the opponent's hand and potential threats.
+        /// </summary>
+        protected bool DefaultConservativeSolemnJudgment()
+        {
+            if (Bot.LifePoints <= 1 || !DefaultSolemnJudgment())
+                return false;
+            ClientCard chain = Duel.GetCurrentChainCard();
+            if (chain != null)
+                return Enemy.Hand.Count <= 1 || !chain.IsCode(_CardId.PotOfDuality, _CardId.ReinforcementOfTheArmy, _CardId.EEmergencyCall);
+            return !Duel.SummoningCards.Any(c => c.Controller == 1 && c.Attack >= 1500 &&
+                !c.IsExtraCard() && c.Attack <= Util.GetBestPower(Bot) && Bot.HasInSpellZone(_CardId.BottomlessTrapHole));
         }
 
         /// <summary>
@@ -1197,7 +1297,7 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool DefaultTorrentialTribute()
         {
-            if (Util.HasChainedTrap(0) || !Util.IsAllEnemyBetter(true))
+            if (Util.HasChainedTrap(0) || Duel.LastChainPlayer == 0 || !Util.IsAllEnemyBetter(true))
                 return false;
 
             return Enemy.GetMonsters()
@@ -1220,6 +1320,12 @@ namespace WindBot.Game.AI
             return Enemy.GetSpellCount() >= 2;
         }
 
+        protected bool DefaultGiantTrunade()
+        {
+            return Duel.Turn > 1 && Enemy.GetSpellCount() >= 2 &&
+                (Bot.GetMonsterCount() > 0 || Bot.Hand.Any(c => c.IsMonster() && c.Level <= 4 || c.IsCode(_CardId.MonsterReborn, _CardId.CyberDragon)));
+        }
+
         /// <summary>
         /// Activate when one enemy monsters have better ATK.
         /// </summary>
@@ -1229,11 +1335,13 @@ namespace WindBot.Game.AI
         }
 
         /// <summary>
-        /// Activate when one enemy monsters have better ATK or DEF.
+        /// Clear the field for card advantage, or to overcome a stronger monster when we do not outnumber the opponent.
         /// </summary>
         protected bool DefaultDarkHole()
         {
-            return Util.IsOneEnemyBetter();
+            int own = Bot.GetMonsterCount();
+            int enemy = Enemy.GetMonsterCount();
+            return enemy - own >= 2 || (enemy >= own && Util.IsOneEnemyBetter());
         }
 
         /// <summary>
@@ -1260,12 +1368,146 @@ namespace WindBot.Game.AI
             return Bot.Deck.Count > 15;
         }
 
+        protected bool DefaultCanWinBattleWithForbiddenLance(int ownPower, ClientCard enemy)
+        {
+            return enemy.IsAttack() && enemy.Attack >= ownPower && enemy.Attack - 800 < ownPower &&
+                !enemy.IsMonsterHasPreventActivationEffectInBattle() && !enemy.IsShouldNotBeTarget() &&
+                !enemy.IsShouldNotBeSpellTrapTarget();
+        }
+
+        protected bool DefaultForbiddenLance()
+        {
+            ClientCard chain = Duel.GetCurrentChainCard();
+            if (chain != null && chain.Controller == 1 && (chain.IsSpell() || chain.IsTrap()))
+            {
+                IEnumerable<ClientCard> threatened = Bot.GetFaceupMonsters();
+                if (chain.IsCode(_CardId.BottomlessTrapHole))
+                    threatened = threatened.Where(c => Duel.LastSummonedCards.Contains(c) && c.Attack >= 1500);
+                else if (chain.IsCode(_CardId.MirrorForce))
+                    threatened = threatened.Where(c => c.IsAttack());
+                else if (!chain.IsCode(_CardId.DarkHole, _CardId.TorrentialTribute))
+                    threatened = threatened.Where(c => Duel.ChainTargetOnly.Contains(c));
+                // TODO: 区分仅限制对方取对象和双方均不能取对象的抗性，避免排除己方圣枪可以保护的怪兽。
+                ClientCard target = threatened.Where(c => !c.IsShouldNotBeTarget())
+                    .OrderByDescending(c => c.Attack).FirstOrDefault();
+                if (target != null)
+                {
+                    AI.SelectCard(target);
+                    return true;
+                }
+            }
+            ClientCard own = Bot.BattlingMonster;
+            ClientCard enemy = Enemy.BattlingMonster;
+            if (own == null || enemy == null || Duel.LastChainPlayer == 0 ||
+                own.Location != CardLocation.MonsterZone || enemy.Location != CardLocation.MonsterZone ||
+                own.Controller != 0 || enemy.Controller != 1 ||
+                !DefaultCanWinBattleWithForbiddenLance(own.GetDefensePower(), enemy))
+                return false;
+            AI.SelectCard(enemy);
+            return true;
+        }
+
+        protected bool DefaultMonsterReborn()
+        {
+            return DefaultMonsterReborn(null);
+        }
+
+        protected bool DefaultMonsterReborn(IList<int> preferred)
+        {
+            int minimumAttack = Util.IsTurn1OrMain2() ? 2400 : 1800;
+            if (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase && Enemy.GetMonsterCount() == 0)
+                minimumAttack = Math.Min(minimumAttack, Enemy.LifePoints);
+
+            List<ClientCard> own = Bot.GetGraveyardMonsters().Where(c => c.IsCanRevive()).ToList();
+            // 展开用的优先目标只从己方墓地选，不受通用攻击力门槛限制。
+            IList<ClientCard> targets = preferred == null ? new List<ClientCard>() :
+                Util.SelectPreferredCards(preferred, own, 0, own.Count);
+            foreach (ClientCard target in own.Concat(Enemy.GetGraveyardMonsters().Where(c => c.IsCanRevive()))
+                .Where(c => c.Attack >= minimumAttack).OrderByDescending(c => c.Attack))
+            {
+                if (!targets.Contains(target))
+                    targets.Add(target);
+            }
+            if (targets.Count == 0)
+                return false;
+            AI.SelectCard(targets);
+            return true;
+        }
+
+        protected List<ClientCard> DefaultGetPreferredSynchroMaterials(int nonTunerCount = 1,
+            Func<ClientCard, bool> tunerFilter = null, Func<ClientCard, bool> nonTunerFilter = null)
+        {
+            return Util.GetSynchroMaterials(Bot.GetFaceupMonsters(), Card.Level, 1, nonTunerCount,
+                    tunerFilter: tunerFilter, nonTunerFilter: nonTunerFilter)
+                .OrderBy(group => group.Sum(c => c.IsAttack() ? c.Attack : 0))
+                .ThenBy(group => group.Count).FirstOrDefault();
+        }
+
+        protected bool DefaultCanDealMoreDamageSeparately(List<ClientCard> materials)
+        {
+            if (Util.IsTurn1OrMain2())
+                return false;
+            int power = Util.GetBestPower(Enemy);
+            return materials.Where(c => c.IsAttack()).Sum(c => c.Attack) > Card.Attack &&
+                !materials.Any(c => c.IsAttack() && c.Attack <= power);
+        }
+
+        protected bool DefaultBrionacSummon()
+        {
+            List<ClientCard> materials = DefaultGetPreferredSynchroMaterials();
+            if (materials == null || materials.Any(c => c.Attack >= Card.Attack) || DefaultCanDealMoreDamageSeparately(materials))
+                return false;
+            if (Util.GetBestPower(Enemy) >= Card.Attack && (!GetBrionacCosts().Any() || !GetBrionacTargets(Card).Any()))
+                return false;
+            AI.SelectMaterials(materials);
+            return true;
+        }
+
+        private static bool DefaultIsCatastorTarget(ClientCard opponent)
+        {
+            // IsNonAttribute(DARK) 对同时具有暗属性和其他属性的怪兽也成立。灾亡虫的破坏不取对象。
+            if (!opponent.IsFaceup() || !opponent.HasAttribute(~CardAttribute.Dark) ||
+                opponent.IsMonsterHasPreventActivationEffectInBattle())
+                return false;
+            // 通常召唤的机壳效果怪兽不受原本等级低于自身等级的怪兽发动的效果影响。灾亡虫的原本等级为 5。
+            if (!opponent.IsDisabled() && opponent.HasSetcode(_Setcode.Qli) && opponent.HasType(CardType.Effect) &&
+                !opponent.IsSpecialSummoned && opponent.Level > 5)
+                return false;
+            return true;
+        }
+
+        protected bool DefaultHasCatastorTarget(int minimumPower)
+        {
+            return Enemy.GetMonsters().Any(c => c.GetDefensePower() >= minimumPower && DefaultIsCatastorTarget(c));
+        }
+
+        protected bool DefaultCatastorSummon()
+        {
+            List<ClientCard> materials = DefaultGetPreferredSynchroMaterials();
+            if (materials == null || materials.Any(c => c.Attack >= Card.Attack) || DefaultCanDealMoreDamageSeparately(materials))
+                return false;
+            if (Util.GetBestPower(Enemy) >= Card.Attack && !DefaultHasCatastorTarget(Card.Attack))
+                return false;
+            AI.SelectMaterials(materials);
+            return true;
+        }
+
         /// <summary>
         /// Set traps only and avoid block the activation of other cards.
         /// </summary>
         protected bool DefaultSpellSet()
         {
+            if (Card.IsCode(_CardId.ForbiddenLance) && Duel.MainPhase.CanBattlePhase && Bot.HasAttackingMonster())
+                return false;
             return (Card.IsTrap() || Card.HasType(CardType.QuickPlay) || DefaultSpellMustSetFirst()) && Bot.GetSpellCountWithoutField() < 4;
+        }
+
+        /// <summary>
+        /// Sets a limited count of spell on the field, considering the current spell count and specific card codes.
+        /// </summary>
+        protected bool DefaultLimitedSpellSet()
+        {
+            return DefaultSpellSet() && (Bot.GetSpellCount() < 3 || Card.IsCode(_CardId.SolemnJudgment, _CardId.TrapDustshoot));
         }
 
         /// <summary>
@@ -1357,59 +1599,94 @@ namespace WindBot.Game.AI
             return Bot.HasInSpellZone(_CardId.AntiSpellFragrance, true, true) || Enemy.HasInSpellZone(_CardId.AntiSpellFragrance, true);
         }
 
-        /// <summary>
-        /// if spell/trap is the target or enermy activate HarpiesFeatherDuster
-        /// </summary>
         protected bool DefaultOnBecomeTarget()
         {
             return DefaultOnBecomeTarget(Card);
         }
 
+        /// <summary>
+        /// 判断当前连锁中尚未处理的效果是否取我方卡为对象或可能将其移除。
+        /// </summary>
         protected bool DefaultOnBecomeTarget(ClientCard card)
         {
-            if (card == null) return false;
-            if (Util.IsChainTarget(card)) return true;
-            int[] destroyAllList =
-            {
-                _CardId.EvilswarmExcitonKnight,
-                _CardId.BlackRoseDragon,
-                _CardId.JudgmentDragon,
-                _CardId.TopologicTrisbaena,
-                _CardId.EvenlyMatched,
-                _CardId.DivineArsenalAAZEUS_SkyThunder
-            };
-            int[] destroyAllMonsterList =
-            {
-                _CardId.DarkHole,
-                _CardId.InterruptedKaijuSlumber
-            };
-            int[] destroyAllOpponentMonsterList =
-            {
-                _CardId.Raigeki
-            };
-            int[] destroyAllOpponentSpellList =
-            {
-                _CardId.HarpiesFeatherDuster,
-                _CardId.DarkMagicAttack
-            };
+            if (card == null || Duel.CurrentChainInfo.Count == 0)
+                return false;
 
-            if (Util.ChainContainsCard(destroyAllList)) return true;
-            if (Enemy.HasInSpellZone(destroyAllOpponentSpellList, true) && card.Location == CardLocation.SpellZone) return true;
-            if (Util.ChainContainsCard(destroyAllMonsterList) && card.Location == CardLocation.MonsterZone) return true;
-            if (Duel.CurrentChain.Any(c => c.Controller == 1 && c.IsCode(destroyAllOpponentMonsterList)) && card.Location == CardLocation.MonsterZone) return true;
-            if (Duel.CurrentChainInfo.Any(chain =>
-                    chain.ActivatePlayer == 1 &&
-                    chain.IsActivateCode(_CardId.LightningStorm) &&
-                    chain.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 0))) &&
-                card.Location == CardLocation.MonsterZone && card.IsAttack()) return true;
-            if (Duel.CurrentChainInfo.Any(chain =>
-                    chain.ActivatePlayer == 1 &&
-                    chain.IsActivateCode(_CardId.LightningStorm) &&
-                    chain.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 1))) &&
-                card.Location == CardLocation.SpellZone) return true;
-            // TODO: ChainContainsCard(id, player)
+            bool onField = card.IsOnField();
+            bool inMonsterZone = card.Location == CardLocation.MonsterZone;
+            bool spellOrTrap = card.Location == CardLocation.SpellZone || card.IsSpell() || card.IsTrap();
+            // 连锁逆序处理，当前环节之后的高编号环节已经结算。
+            int pending = Duel.CurrentChainInfo.Count;
+            if (Duel.SolvingChainIndex > 0)
+                pending = Math.Min(pending, Duel.SolvingChainIndex);
+            for (int i = 0; i < pending; ++i)
+            {
+                if (Duel.NegatedChainIndexList.Contains(i + 1))
+                    continue;
+
+                ChainInfo chain = Duel.CurrentChainInfo[i];
+                if (chain.ActivatePlayer == 1 && chain.Targets.Contains(card))
+                    return true;
+                if (!onField)
+                    continue;
+
+                if (inMonsterZone && chain.IsActivateCode(_CardId.DarkHole, _CardId.TorrentialTribute))
+                    return true;
+                if (inMonsterZone && chain.IsActivateCode(_CardId.InterruptedKaijuSlumber) && chain.ActivateLocation != CardLocation.Grave)
+                    return true;
+                if (chain.IsActivateCode(_CardId.BlackRoseDragon) && chain.ActivateDescription == Util.GetStringId(_CardId.BlackRoseDragon, 0))
+                    return true;
+                if (chain.RelatedCard != card)
+                {
+                    if (chain.IsActivateCode(_CardId.EvilswarmExcitonKnight))
+                        return true;
+                    if (chain.IsActivateCode(_CardId.JudgmentDragon) && chain.ActivateDescription == Util.GetStringId(_CardId.JudgmentDragon, 1))
+                        return true;
+                    if (chain.IsActivateCode(_CardId.DivineArsenalAAZEUS_SkyThunder) && chain.ActivateDescription == Util.GetStringId(_CardId.DivineArsenalAAZEUS_SkyThunder, 1))
+                        return true;
+                }
+                if (chain.IsActivateCode(_CardId.TopologicTrisbaena))
+                {
+                    if (spellOrTrap)
+                        return true;
+                    if (inMonsterZone && Duel.LastSummonedCards.Contains(card) && card.IsSpecialSummoned)
+                    {
+                        // 非取对象效果，协议不报告被除外的怪兽，只能根据最近的特召和连接箭头判断。
+                        int zones = chain.RelatedCard.GetLinkedZones();
+                        if (chain.RelatedCard.Controller != card.Controller)
+                            zones >>= 16;
+                        if ((zones & (1 << card.Sequence)) != 0)
+                            return true;
+                    }
+                }
+
+                if (chain.ActivatePlayer != 1 || card.Controller != 0)
+                    continue;
+                if (chain.IsActivateCode(_CardId.EvenlyMatched))
+                    return true;
+                // 幽鬼兔不取对象，破坏的是紧邻的上一连锁环节的发动卡。
+                if (chain.IsActivateCode(_CardId.GhostOgreAndSnowRabbit) && i > 0 && Duel.CurrentChainInfo[i - 1].RelatedCard == card)
+                    return true;
+                if (spellOrTrap && (chain.IsActivateCode(_CardId.HarpiesFeatherDuster) || chain.IsActivateCode(_CardId.DarkMagicAttack)))
+                    return true;
+                if (chain.IsActivateCode(_CardId.LightningStorm))
+                {
+                    if (inMonsterZone && card.IsAttack() && chain.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 0)))
+                        return true;
+                    if (spellOrTrap && chain.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 1)))
+                        return true;
+                }
+                if (!inMonsterZone)
+                    continue;
+                if (chain.IsActivateCode(_CardId.Raigeki) || (chain.IsActivateCode(_CardId.MirrorForce) && card.IsAttack()))
+                    return true;
+                if (chain.IsActivateCode(_CardId.BottomlessTrapHole) && card.IsFaceup() &&
+                    card.Attack >= 1500 && Duel.LastSummonedCards.Contains(card))
+                    return true;
+            }
             return false;
         }
+
         /// <summary>
         /// Chain enemy activation or summon.
         /// </summary>
@@ -1527,7 +1804,7 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool UniqueFaceupSpell()
         {
-            return !Bot.GetSpells().Any(card => card.IsCode(Card.Id) && card.IsFaceup());
+            return !Bot.GetSpells().Any(card => card.CurrentCode == Card.CurrentCode && card.IsFaceup());
         }
 
         /// <summary>
@@ -1535,7 +1812,7 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool UniqueFaceupMonster()
         {
-            return !Bot.GetMonsters().Any(card => card.IsCode(Card.Id) && card.IsFaceup());
+            return !Bot.GetMonsters().Any(card => card.CurrentCode == Card.CurrentCode && card.IsFaceup());
         }
 
         /// <summary>
@@ -1545,7 +1822,7 @@ namespace WindBot.Game.AI
         {
             if (Type != ExecutorType.Activate)
                 return true;
-            if (Executors.Any(exec => exec.Type == Type && Card.IsOriginalCode(exec.CardId)))
+            if (Executors.Any(exec => exec.Type == Type && Card.Id == exec.CardId))
                 return false;
             return Duel.LastChainPlayer != 0;
         }
@@ -1555,7 +1832,7 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool DefaultChickenGame()
         {
-            if (Executors.Count(exec => exec.Type == Type && Card.IsOriginalCode(exec.CardId)) > 1)
+            if (Executors.Count(exec => exec.Type == Type && Card.Id == exec.CardId) > 1)
                 return false;
             if (Card.IsFacedown())
                 return true;
@@ -1752,6 +2029,11 @@ namespace WindBot.Game.AI
             return false;
         }
 
+        protected bool DefaultBrionacEffect()
+        {
+            return !Card.IsDisabled() && GetBrionacCosts().Any() && GetBrionacTargets(Card).Any();
+        }
+
         /// <summary>
         /// Summon when we don't have monster attack higher than enemy's.
         /// </summary>
@@ -1814,12 +2096,159 @@ namespace WindBot.Game.AI
             return (Card.Location == CardLocation.Grave) || Duel.LastChainPlayer == 1;
         }
 
-        /// <summary>
-        /// Summon when enemy have card which we must solve.
-        /// </summary>
+        protected List<ClientCard> DefaultKnightmareTargets(int cardId)
+        {
+            if (cardId == _CardId.KnightmarePhoenix)
+                return Enemy.GetSpells().Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
+                    .OrderByDescending(c => c.IsFaceup() && c.IsFloodgate())
+                    .ThenByDescending(c => c.IsFaceup() && c.HasType(CardType.Continuous | CardType.Field)).ToList();
+            if (cardId == _CardId.KnightmareCerberus)
+                return Enemy.GetMonstersInMainZone().Where(c => c.IsSpecialSummoned && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
+                    .OrderByDescending(c => c.IsFloodgate()).ThenByDescending(c => c.Attack).ToList();
+            if (cardId == _CardId.KnightmareUnicorn)
+                return Enemy.GetMonsters().Concat(Enemy.GetSpells())
+                    .Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()).ToList();
+            return new List<ClientCard>();
+        }
+
+        protected ClientCard DefaultKnightmareUnicornTarget(bool problematicOnly = false, Func<ClientCard, bool> filter = null)
+        {
+            List<ClientCard> targets = DefaultKnightmareTargets(_CardId.KnightmareUnicorn);
+            if (filter != null)
+                targets.RemoveAll(c => !filter(c));
+            List<ClientCard> monsters = targets.Where(c => c.Location == CardLocation.MonsterZone).ToList();
+            List<ClientCard> spells = targets.Where(c => c.Location == CardLocation.SpellZone).ToList();
+            ClientCard target = Util.GetProblematicEnemyCard(monsters, spells);
+            if (target != null || problematicOnly)
+                return target;
+            return Util.GetBestEnemyMonster(monsters) ?? spells.FirstOrDefault(c => c.IsFaceup()) ?? spells.FirstOrDefault();
+        }
+
+        protected bool DefaultCanUseKnightmare(ClientCard target)
+        {
+            return target != null && !target.IsShouldNotBeMonsterTarget() && Bot.Hand.Count > 0 &&
+                !DefaultCheckWhetherCardIsNegated(Card) && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true) &&
+                !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true);
+        }
+
+        // 先确认发动，再调用牌组的弃牌策略，避免拒绝发动时留下预选或改变牌组状态。
+        protected bool DefaultKnightmareEffect(ClientCard target, Action selectDiscard)
+        {
+            if (!DefaultCanUseKnightmare(target))
+                return false;
+            selectDiscard();
+            AI.SelectNextCard(target);
+            return true;
+        }
+
+        protected IEnumerable<List<ClientCard>> DefaultKnightmareMaterials(int rating, Func<ClientCard, bool> materialFilter)
+        {
+            return Util.GetLinkMaterials(Bot.GetFaceupMonsters(), rating, 2, materialFilter: materialFilter)
+                .Where(g => g.Select(c => c.CurrentCode).Distinct().Count() == g.Count);
+        }
+
+        protected bool DefaultKnightmareUnicornWithIP(ClientCard target, Func<ClientCard, bool> materialFilter)
+        {
+            if (!Bot.HasInExtra(_CardId.KnightmareUnicorn) || !DefaultCanUseKnightmare(target) ||
+                DefaultCheckWhetherCardIdIsNegated(_CardId.KnightmareUnicorn))
+                return false;
+            var materials = DefaultKnightmareMaterials(3, c => c == Card || materialFilter(c))
+                .Where(g => g.Contains(Card)).OrderBy(g => g.Count).ThenBy(g => g.Sum(c => c.Attack)).FirstOrDefault();
+            if (materials == null)
+                return false;
+            AI.SelectCard(_CardId.KnightmareUnicorn);
+            AI.SelectMaterials(materials);
+            return true;
+        }
+
+        protected bool DefaultKnightmare(Func<ClientCard, bool> materialFilter, params int[] discardPriority)
+        {
+            ClientCard cost = Bot.Hand.FirstOrDefault(c => Bot.Hand.Count(h => h.Id == c.Id) > 1)
+                ?? discardPriority.Select(id => Bot.Hand.FirstOrDefault(c => c.IsCode(id))).FirstOrDefault(c => c != null);
+            ClientCard target;
+            if (Card.IsCode(_CardId.KnightmareGryphon))
+                target = Bot.GetGraveyardTraps().FirstOrDefault(c => !Bot.HasInSpellZone(c.Id));
+            else if (Card.IsCode(_CardId.KnightmareUnicorn))
+                target = DefaultKnightmareUnicornTarget(problematicOnly: Type == ExecutorType.SpSummon);
+            else
+                target = DefaultKnightmareTargets(Card.Id).FirstOrDefault();
+            return DefaultKnightmare(materialFilter, cost, target);
+        }
+
+        protected bool DefaultKnightmare(Func<ClientCard, bool> materialFilter, ClientCard cost, ClientCard target)
+        {
+            if (cost == null)
+                return false;
+            if (Type == ExecutorType.Activate)
+                return DefaultKnightmareEffect(target, () => AI.SelectCard(cost));
+            if (!DefaultCanUseKnightmare(target))
+                return false;
+
+            var materials = DefaultKnightmareMaterials(Card.Data.Level, materialFilter)
+                .OrderBy(g => g.Sum(c => c.Attack)).ThenBy(g => g.Count).FirstOrDefault();
+            if (materials == null || DefaultCanDealMoreDamageSeparately(materials))
+                return false;
+            AI.SelectMaterials(materials);
+            return true;
+        }
+
+        // 仅用于主轴展开后的战斗兜底。牌组决定用装弹解场还是用刺刀抢伤害，并通过 materialFilter 保留关键怪兽。
+        // 两者都要求至少三只效果怪兽做 Link-4，优先消耗攻击力合计最低的组合，场上已有足够的直接攻击伤害时保留原场面。
+        protected bool DefaultBorrelFallbackSummon(Func<ClientCard, bool> materialFilter)
+        {
+            if (!Duel.MainPhase.CanBattlePhase || (Enemy.GetMonsterCount() == 0 && Util.GetTotalAttackingMonsterAttack(0) >= Enemy.LifePoints))
+                return false;
+
+            var materials = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 4, 3, 4,
+                    c => c.HasType(CardType.Effect) && materialFilter(c))
+                .OrderBy(g => g.Sum(c => c.Attack)).ThenBy(g => g.Count).FirstOrDefault();
+            if (materials == null || DefaultCanDealMoreDamageSeparately(materials))
+                return false;
+            AI.SelectMaterials(materials);
+            return true;
+        }
+
+        protected bool DefaultCanTakeWithBorreload(ClientCard attacker, ClientCard defender)
+        {
+            if (!attacker.IsCode(_CardId.BorreloadDragon) || DefaultCheckWhetherCardIsNegated(attacker) || !defender.IsFaceup() ||
+                defender.IsMonsterHasPreventActivationEffectInBattle())
+                return false;
+            int zones = attacker.GetLinkedZones() & Zones.MainMonsterZones;
+            return Enumerable.Range(0, 5).Any(i => (zones & (1 << i)) != 0 && Bot.MonsterZone[i] == null);
+        }
+
+        protected bool DefaultBorreloadDragonEffect()
+        {
+            if (DefaultCheckWhetherCardIsNegated(Card))
+                return false;
+            if (ActivateDescription == Util.GetStringId(_CardId.BorreloadDragon, 1) ||
+                (ActivateDescription == -1 && Duel.Player == 0 && Bot.BattlingMonster == Card && Enemy.BattlingMonster != null))
+                return Enemy.BattlingMonster == null || !Enemy.BattlingMonster.IsAttack() ||
+                    Card.Attack - Enemy.BattlingMonster.Attack < Enemy.LifePoints;
+            if (ActivateDescription != Util.GetStringId(_CardId.BorreloadDragon, 0) || Duel.LastChainPlayer == 0)
+                return false;
+            ClientCard target = Enemy.GetFaceupMonsters().Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
+                .OrderByDescending(c => c == Enemy.BattlingMonster).ThenByDescending(c => c.GetDefensePower()).FirstOrDefault();
+            if (target == null)
+                return false;
+            AI.SelectCard(target);
+            return true;
+        }
+
+        protected static bool DefaultFaceUpAndCanBeMonsterTarget(ClientCard card)
+        {
+            return card.IsFaceup() && !card.IsShouldNotBeTarget() && !card.IsShouldNotBeMonsterTarget();
+        }
+
+        protected ClientCard DefaultGetCastelTarget()
+        {
+            return Util.GetProblematicEnemyCard(Enemy.GetMonsters().Where(DefaultFaceUpAndCanBeMonsterTarget).ToList(),
+                Enemy.GetSpells().Where(DefaultFaceUpAndCanBeMonsterTarget));
+        }
+
         protected bool DefaultCastelTheSkyblasterMusketeerSummon()
         {
-            return Util.GetProblematicEnemyCard() != null;
+            return DefaultGetCastelTarget() != null;
         }
 
         /// <summary>
@@ -1829,7 +2258,9 @@ namespace WindBot.Game.AI
         {
             if (ActivateDescription == Util.GetStringId(_CardId.CastelTheSkyblasterMusketeer, 0))
                 return false;
-            ClientCard target = Util.GetProblematicEnemyCard();
+            ClientCard target = DefaultGetCastelTarget()
+                ?? Util.GetBestEnemyMonster(Enemy.GetMonsters().Where(DefaultFaceUpAndCanBeMonsterTarget))
+                ?? Enemy.GetSpells().FirstOrDefault(DefaultFaceUpAndCanBeMonsterTarget);
             if (target != null)
             {
                 AI.SelectCard(0);
@@ -1911,37 +2342,24 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool DefaultVaylantzWorld_KonigWissen()
         {
-            if (DefaultSpellWillBeNegated()) {
+            if (DefaultSpellWillBeNegated())
                 return false;
-            }
 
-            List<ClientCard> monsters = Enemy.GetMonsters();
-            if (monsters.Count == 0) {
-                return false;
-            }
-
-            List<ClientCard> targetList = new List<ClientCard>();
-            List<ClientCard> floodgateCards = monsters
-                .Where(card => card?.Data != null && card.IsFloodgate() && card.IsFaceup() && !card.IsShouldNotBeTarget())
-                .OrderByDescending(card => card.Attack).ToList();
-            List<ClientCard> dangerousCards = monsters
-                .Where(card => card?.Data != null && card.IsMonsterDangerous() && card.IsFaceup() && !card.IsShouldNotBeTarget())
-                .OrderByDescending(card => card.Attack).ToList();
-            List<ClientCard> attackOrderedCards = monsters
-                .Where(card => card?.Data != null && card.HasType(CardType.Monster) && card.IsFaceup() && !card.IsShouldNotBeTarget())
-                .OrderByDescending(card => card.Attack).ToList();
-
-            targetList.AddRange(floodgateCards);
-            targetList.AddRange(dangerousCards);
-            targetList.AddRange(attackOrderedCards);
-
-            if (targetList?.Count > 0)
-            {
-                AI.SelectCard(targetList);
+            if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return true;
-            }
 
-            return false;
+            // 额外怪兽区 5、6 分别对应己方第 1、3 列（从 0 开始），对方的列号左右镜像。
+            var columns = Bot.GetMonsters().Select(card => card.Sequence == 5 ? 1 : card.Sequence == 6 ? 3 : card.Sequence).ToList();
+            var targets = Enemy.GetFaceupMonsters()
+                .Where(card => card.Sequence <= 4 && columns.Contains(4 - card.Sequence) && card.HasType(CardType.Effect) &&
+                    !card.IsShouldNotBeTarget() && !card.IsShouldNotBeSpellTrapTarget())
+                .OrderBy(card => card.IsFloodgate() ? 0 : card.IsMonsterDangerous() ? 1 : 2)
+                .ThenByDescending(card => card.Attack).ToList();
+            if (targets.Count == 0)
+                return false;
+
+            AI.SelectCard(targets);
+            return true;
         }
 
         /// <summary>
@@ -2106,21 +2524,22 @@ namespace WindBot.Game.AI
         {
             if (card == null) return true;
             if (card.Data == null) return card.IsDisabled();
-            int originId = card.Data.Alias;
-            if (originId == 0) originId = card.Data.Id;
-            return crossoutDesignatorIdList.Contains(originId)
-                || (calledbytheGraveIdCountMap.ContainsKey(originId) && calledbytheGraveIdCountMap[originId] > 0)
+            int originalCodeRule = card.OriginalCodeRule;
+            return crossoutDesignatorIdList.Contains(originalCodeRule)
+                || (calledbytheGraveIdCountMap.ContainsKey(originalCodeRule) && calledbytheGraveIdCountMap[originalCodeRule] > 0)
                 || (card.IsDisabled() && ((int)card.Location & (int)CardLocation.Onfield) > 0);
         }
         
         protected bool DefaultCheckWhetherCardIdIsNegated(int cardId)
         {
+            cardId = NamedCard.GetOriginalCodeRule(cardId);
             return crossoutDesignatorIdList.Contains(cardId)
                 || (calledbytheGraveIdCountMap.ContainsKey(cardId) && calledbytheGraveIdCountMap[cardId] > 0);
         }
 
         protected int GetCalledbytheGraveIdCount(int cardId)
         {
+            cardId = NamedCard.GetOriginalCodeRule(cardId);
             if (!calledbytheGraveIdCountMap.ContainsKey(cardId)) return 0;
             return calledbytheGraveIdCountMap[cardId];
         }
@@ -2144,7 +2563,7 @@ namespace WindBot.Game.AI
                 }
                 foreach (CardExecutor exec in Executors)
                 {
-                    if (exec.Type == ExecutorType.Activate && Card.IsOriginalCode(exec.CardId))
+                    if (exec.Type == ExecutorType.Activate && Card.Id == exec.CardId)
                     {
                         if (exec.Func == null || exec.Func())
                         {

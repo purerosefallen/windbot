@@ -72,7 +72,7 @@ namespace WindBot.Game.AI.Decks
             public const int Linkuriboh = 41999284;
             public const int PSY_FramelordOmega = 74586817;
 
-            public const int MechaPhantomBeastToken = 44097051;
+            public const int MechaPhantomBeastToken = 31533705;
         }
         private bool opt_0 = false;
         private bool opt_1 = false;
@@ -294,15 +294,14 @@ namespace WindBot.Game.AI.Decks
                 }
                 return result;
             }
-            public static List<int> ClientCardsToCardsId(IList<ClientCard> cardsList, bool uniqueId = false, bool alias = false)
+            public static List<int> ClientCardsToCardsId(IList<ClientCard> cardsList, bool uniqueId = false)
             {
                 if (cardsList?.Count <= 0) return new List<int>();
                 List<int> res = new List<int>();
                 foreach (var card in cardsList)
                 {
                     if (card == null) continue;
-                    if (card.Alias != 0 && alias && !(res.Contains(card.Alias) & uniqueId)) res.Add(card.Alias);
-                    else if (card.Id != 0 && !(res.Contains(card.Id) & uniqueId)) res.Add(card.Id);
+                    if (card.Id != 0 && (!uniqueId || !res.Contains(card.Id))) res.Add(card.Id);
                 }
                 return res;
             }
@@ -787,7 +786,7 @@ namespace WindBot.Game.AI.Decks
             if (!XyzModeCheck()) return false;
             var materials_lists = Util.GetXyzMaterials(Func.MergeList(new List<ClientCard>() { Card },
                 Func.GetZoneCards(Bot, CardLocation.MonsterZone | CardLocation.PendulumZone, true)), 7, 2, false,
-                card => { return !card.IsCode(CardId.F_A_DawnDragster) && !card.IsCode(CardId.TheMightyMasterofMagic); });
+                card => { return !card.IsCode(CardId.F_A_DawnDragster) && !card.IsCode(CardId.TheMightyMasterofMagic); }, checkZone: false);
             if (materials_lists.Count <= 0) return false;
             List<ClientCard> pre_materials = func.CardsCheckWhere(Func.GetZoneCards(Bot, CardLocation.MonsterZone, true), SecretoftheYangZingCheck);
             var materials_sy_lists = Util.GetSynchroMaterials(pre_materials, 7, 1, 1, false, true, null, card => { return !card.IsCode(CardId.MythicalBeastJackalKing) && !card.IsCode(CardId.HeraldoftheArcLight); });
@@ -1312,9 +1311,9 @@ namespace WindBot.Game.AI.Decks
                 pre_materials.AddRange(key_materials_2);
                 if (!summoned) pre_materials.AddRange(func.CardsCheckWhere(Bot.Hand, card => { return !card.IsCode(CardId.DestrudotheLostDragon_Frisson) && card.Level < 5; }));
                 pre_materials.AddRange(Bot.GetFaceupMonsters());
-                var synchro_materials_lists = Util.GetSynchroMaterials(pre_materials, 7, 1, 1, false, true, null, card => { return !card.IsCode(CardId.MythicalBeastJackalKing); });
+                var synchro_materials_lists = Util.GetSynchroMaterials(pre_materials, 7, 1, 1, false, true, null, card => { return !card.IsCode(CardId.MythicalBeastJackalKing); }, checkZone: false);
                 var xyz_materials_lists = Util.GetXyzMaterials(Func.GetZoneCards(Bot, CardLocation.MonsterZone | CardLocation.PendulumZone, true), 7, 1, false,
-                card => { return !card.IsCode(CardId.F_A_DawnDragster) && !card.IsCode(CardId.TheMightyMasterofMagic); });
+                card => { return !card.IsCode(CardId.F_A_DawnDragster) && !card.IsCode(CardId.TheMightyMasterofMagic); }, checkZone: false);
                 var xyz_materials_lists_2 = Util.GetXyzMaterials(Bot.GetFaceupMonsters(), 7, 2, false,
                card => { return !card.IsCode(CardId.F_A_DawnDragster) && !card.IsCode(CardId.TheMightyMasterofMagic); });
                 if ((synchro_materials_lists.Count > 0 && xyz_materials_lists.Count > 0) || xyz_materials_lists_2.Count > 0) return false;
@@ -1353,7 +1352,7 @@ namespace WindBot.Game.AI.Decks
             });
             List<List<ClientCard>> materialLists = Util.GetLinkMaterials(temp_materials, 4, 3, 4,
                 material => !IsNoLinkCards(material))
-                .Where(list => list.Select(material => material.Id).Distinct().Count() == list.Count)
+                .Where(list => list.Select(material => material.CurrentCode).Distinct().Count() == list.Count)
                 .ToList();
             bool preferFourMaterials = Bot.Deck.Count > 4 &&
                 ((func.CardsCheckCount(Bot.Hand, func.HasType, CardType.Tuner) > 0
@@ -1536,7 +1535,7 @@ namespace WindBot.Game.AI.Decks
                 foreach (var card in Bot.GetMonsters())
                 {
                     if (card == null || IsNoLinkCards(card)) continue;
-                    if (card.Id == CardId.MechaPhantomBeastToken) tRelease.Add(card); else nRelease.Add(card);
+                    if (card.IsCode(CardId.MechaPhantomBeastToken)) tRelease.Add(card); else nRelease.Add(card);
                 }
                 int count = tRelease.Count() + nRelease.Count();
                 opt_0 = false;
@@ -1659,10 +1658,6 @@ namespace WindBot.Game.AI.Decks
                 return BeforeResult(ExecutorType.Activate);
             }
             return BeforeResult(ExecutorType.Activate);
-        }
-        public override bool OnSelectHand()
-        {
-            return true;
         }
         private bool ResetFlag()
         {
@@ -2086,7 +2081,7 @@ namespace WindBot.Game.AI.Decks
                 foreach (var card in cards)
                 {
                     if (card == null || IsNoLinkCards(card)) continue;
-                    if (card.Id == CardId.MechaPhantomBeastToken) tRelease.Add(card);
+                    if (card.IsCode(CardId.MechaPhantomBeastToken)) tRelease.Add(card);
                     else if (card.Id == CardId.Raidraptor_WiseStrix) tRelease.Insert(0, card);
                     else nRelease.Add(card);
                 }

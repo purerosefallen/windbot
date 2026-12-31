@@ -48,4 +48,4 @@ WORKDIR /windbot
 
 EXPOSE 2399
 ENTRYPOINT ["mono", "./WindBot.exe"]
-CMD [ "ServerMode=true", "ServerPort=2399" ]
+CMD [ "ServerMode=true", "ServerAddress=*", "ServerPort=2399" ]
